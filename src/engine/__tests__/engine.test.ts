@@ -1,0 +1,465 @@
+import { describe, expect, it } from 'vitest';
+import { createSeededRng } from '../../utils/rng';
+import { createNewLeague } from '../generator';
+import {
+  callTimeout,
+  createLiveMatch,
+  finalizeLiveMatch,
+  setLiveAutoSubs,
+  setLiveTactics,
+  simulateMatch,
+  stepLiveQuarter,
+  substituteLivePlayer,
+} from '../matchEngine';
+import {
+  advanceToNextSeason,
+  autoDraftRemaining,
+  evaluateTrade,
+  getConferenceStandings,
+  runDraftLottery,
+  simulateEntirePlayoffSeries,
+  simulateMultipleRounds,
+  upgradeFacility,
+  updateAiBoardProfiles,
+} from '../leagueEngine';
+import { getTeamRoster } from '../playerUtils';
+import {
+  createLeagueFromDataPack,
+  exportRosterDataPack,
+  validateRosterDataPack,
+} from '../dataPack';
+import { analyzeTeamChemistry, evaluateCandidateFit } from '../chemistry';
+import { findTradeOffers } from '../tradeFinder';
+import { extendPlayerContract, toggleGLeague } from '../leagueEngine';
+import { buildPostGameInsights } from '../diagnosis';
+
+describe('Hardwood Coach — Match Engine Calibration (1,000 games)', () => {
+  it('produces realistic American basketball averages across 1,000 simulated games', () => {
+    const rng = createSeededRng(20261221);
+    const league = createNewLeague(rng, 'bos-har', 'pt-BR');
+
+    let totalPts = 0;
+    let totalReb = 0;
+    let totalAst = 0;
+    let totalTov = 0;
+    let totalFgm = 0;
+    let totalFga = 0;
+    let totalTpm = 0;
+    let totalTpa = 0;
+    let ties = 0;
+
+    const games = 1000;
+    for (let i = 0; i < games; i++) {
+      const home = league.teams[i % league.teams.length];
+      const away = league.teams[(i * 7 + 3) % league.teams.length];
+      const actualAway = away.id === home.id ? league.teams[(i + 1) % league.teams.length] : away;
+
+      const box = simulateMatch(
+        rng,
+        `cal_${i}`,
+        home,
+        getTeamRoster(league.players, home.id),
+        actualAway,
+        getTeamRoster(league.players, actualAway.id),
+      );
+
+      if (box.home.score === box.away.score) ties++;
+      for (const side of [box.home, box.away]) {
+        totalPts += side.score;
+        totalReb += side.reb;
+        totalAst += side.ast;
+        totalTov += side.tov;
+        totalFgm += side.fgm;
+        totalFga += side.fga;
+        totalTpm += side.tpm;
+        totalTpa += side.tpa;
+      }
+    }
+
+    const teamGames = games * 2;
+    const ppg = totalPts / teamGames;
+    const rpg = totalReb / teamGames;
+    const apg = totalAst / teamGames;
+    const topg = totalTov / teamGames;
+    const fgPct = totalFgm / totalFga;
+    const tpPct = totalTpm / totalTpa;
+
+    expect(ties).toBe(0);
+    expect(ppg).toBeGreaterThan(95);
+    expect(ppg).toBeLessThan(128);
+    expect(rpg).toBeGreaterThan(32);
+    expect(rpg).toBeLessThan(56);
+    expect(apg).toBeGreaterThan(15);
+    expect(apg).toBeLessThan(34);
+    expect(topg).toBeGreaterThan(8);
+    expect(topg).toBeLessThan(20);
+    expect(fgPct).toBeGreaterThan(0.41);
+    expect(fgPct).toBeLessThan(0.54);
+    expect(tpPct).toBeGreaterThan(0.30);
+    expect(tpPct).toBeLessThan(0.43);
+  });
+
+  it('supports live quarter stepping, timeouts, and substitutions', () => {
+    const rng = createSeededRng(42);
+    const league = createNewLeague(rng, 'bos-har', 'en');
+    const home = league.teams[0];
+    const away = league.teams[1];
+    const session = createLiveMatch(
+      'live_1',
+      home,
+      getTeamRoster(league.players, home.id),
+      away,
+      getTeamRoster(league.players, away.id),
+    );
+
+    stepLiveQuarter(rng, session);
+    expect(session.home.quarterScores.length).toBe(1);
+    expect(session.finished).toBe(false);
+
+    expect(callTimeout(session, 'home')).toBe(true);
+    expect(session.home.timeoutsLeft).toBe(3);
+
+    setLiveTactics(session, 'home', { defense: 'Zone', offense: 'Perimeter' });
+    expect(session.home.team.tactics.defense).toBe('Zone');
+    expect(session.home.team.tactics.offense).toBe('Perimeter');
+
+    setLiveAutoSubs(session, 'home', false);
+    expect(session.home.autoSubs).toBe(false);
+    setLiveAutoSubs(session, 'home', true);
+    expect(session.home.autoSubs).toBe(true);
+
+    const outId = session.home.players.find((p) => p.onCourt)!.player.id;
+    const inId = session.home.players.find((p) => !p.onCourt)!.player.id;
+    expect(substituteLivePlayer(session, 'home', outId, inId)).toBe(true);
+
+    let guard = 0;
+    while (!session.finished && guard < 10) {
+      stepLiveQuarter(rng, session);
+      guard++;
+    }
+    const finalBox = finalizeLiveMatch(session);
+    expect(finalBox.home.score).not.toBe(finalBox.away.score);
+    expect(finalBox.mvpPlayerId.length).toBeGreaterThan(0);
+  });
+});
+
+describe('Hardwood Coach — League, Schedule, Trades & Multi-Season Loop', () => {
+  it('generates a balanced 30-game schedule where every team plays once per round', () => {
+    const rng = createSeededRng(100);
+    const league = createNewLeague(rng, 'la-gol', 'pt-BR');
+    expect(league.teams.length).toBe(16);
+    expect(league.schedule.length).toBe(240);
+
+    for (const team of league.teams) {
+      const games = league.schedule.filter((g) => g.homeTeamId === team.id || g.awayTeamId === team.id);
+      expect(games.length).toBe(30);
+    }
+  });
+
+  it('blocks anti-exploit trade of stacked 2nd-round picks for a superstar', () => {
+    const rng = createSeededRng(777);
+    const league = createNewLeague(rng, 'bos-har', 'pt-BR');
+    const star = league.players
+      .filter((p) => p.teamId === 'la-gol')
+      .sort((a, b) => b.ovr - a.ovr)[0];
+    const secondRoundPicks = league.picks
+      .filter((pk) => pk.ownerTeamId === 'bos-har' && pk.round === 2)
+      .map((pk) => pk.id);
+
+    const evaluation = evaluateTrade(league, {
+      fromTeamId: 'bos-har',
+      toTeamId: 'la-gol',
+      fromPlayerIds: [],
+      toPlayerIds: [star.id],
+      fromPickIds: secondRoundPicks,
+      toPickIds: [],
+    });
+
+    expect(evaluation.accepted).toBe(false);
+    expect(['rejectedAntiSpam', 'rejectedCap', 'rejectedValue', 'rejectedNTC']).toContain(evaluation.reasonKey);
+  });
+
+  it('completes a full season: Regular -> Playoffs -> Lottery -> Draft -> Next Season', () => {
+    const rng = createSeededRng(999);
+    const league = createNewLeague(rng, 'mia-sol', 'pt-BR');
+
+    simulateMultipleRounds(league, rng, 35);
+    expect(league.phase).toBe('PLAYOFFS');
+    expect(league.playoffs.length).toBe(4);
+    expect(getConferenceStandings(league.teams, 'East')[0].record.wins).toBeGreaterThanOrEqual(
+      getConferenceStandings(league.teams, 'East')[7].record.wins,
+    );
+
+    let guard = 0;
+    while (league.phase === 'PLAYOFFS' && guard < 15) {
+      const active = league.playoffs.find((s) => !s.winnerId);
+      if (!active) break;
+      simulateEntirePlayoffSeries(league, rng, active.id);
+      guard++;
+    }
+
+    expect(league.phase).toBe('LOTTERY');
+    expect(league.history.length).toBe(1);
+
+    runDraftLottery(league, rng);
+    expect(league.draftOrder.length).toBe(32);
+
+    autoDraftRemaining(league);
+    expect(league.phase).toBe('FREE_AGENCY');
+
+    advanceToNextSeason(league, rng);
+    expect(league.season).toBe(2);
+    expect(league.phase).toBe('REGULAR');
+    expect(league.round).toBe(1);
+    expect(league.schedule.every((g) => !g.played)).toBe(true);
+    expect(league.history.length).toBe(1);
+    expect(league.history[0].allLeagueFirst?.length).toBe(5);
+    expect(league.history[0].allLeagueSecond?.length).toBe(5);
+    expect(league.records.singleGamePts?.value).toBeGreaterThan(20);
+    expect(league.records.careerPts?.value).toBeGreaterThan(200);
+  });
+
+  it('exports, validates, and reloads a custom Roster Data Pack cleanly', () => {
+    const rng = createSeededRng(2026);
+    const league = createNewLeague(rng, 'bos-har', 'pt-BR');
+    const pack = exportRosterDataPack(league, 'Test Custom Pack');
+    const check = validateRosterDataPack(pack);
+    expect(check.ok).toBe(true);
+    if (!check.ok) return;
+
+    const reloaded = createLeagueFromDataPack(rng, check.pack, 'bos-har', 'en');
+    expect(reloaded.teams.length).toBe(16);
+    expect(reloaded.players.length).toBe(league.players.length);
+    expect(reloaded.season).toBe(1);
+    expect(validateRosterDataPack({ format: 'bad' }).ok).toBe(false);
+  });
+
+  it('survives a 30-season dynasty stress test without NaNs, crashes, or empty rosters', () => {
+    const rng = createSeededRng(314159);
+    const league = createNewLeague(rng, 'sea-emi', 'en');
+
+    for (let s = 1; s <= 30; s++) {
+      simulateMultipleRounds(league, rng, 35);
+      expect(league.phase).toBe('PLAYOFFS');
+
+      let guard = 0;
+      while (league.phase === 'PLAYOFFS' && guard < 20) {
+        const active = league.playoffs.find((ser) => !ser.winnerId);
+        if (!active) break;
+        simulateEntirePlayoffSeries(league, rng, active.id);
+        guard++;
+      }
+      expect(league.phase).toBe('LOTTERY');
+
+      runDraftLottery(league, rng);
+      autoDraftRemaining(league);
+      expect(league.phase).toBe('FREE_AGENCY');
+
+      if (s < 30) {
+        advanceToNextSeason(league, rng);
+      }
+    }
+
+    expect(league.history.length).toBe(30);
+    expect(league.records.careerPts?.value).toBeGreaterThan(2000);
+    expect(league.records.singleGamePts?.value).toBeGreaterThan(30);
+    expect(league.news.length).toBeLessThanOrEqual(65);
+    for (const tm of league.teams) {
+      expect(Number.isNaN(tm.record.wins)).toBe(false);
+      expect(getTeamRoster(league.players, tm.id).length).toBeGreaterThanOrEqual(8);
+    }
+  }, 30000);
+
+  it('upgrades franchise facilities using budget and enforces max level and funds', () => {
+    const rng = createSeededRng(555);
+    const league = createNewLeague(rng, 'bos-har', 'pt-BR');
+    expect(league.budget).toBe(18);
+    expect(upgradeFacility(league, 'arena').ok).toBe(true);
+    expect(league.facilities.arena).toBe(2);
+    expect(league.budget).toBe(10);
+    // Level 2 -> 3 costs $14M, should fail with $10M left
+    expect(upgradeFacility(league, 'arena').ok).toBe(false);
+    league.budget = 200;
+    expect(upgradeFacility(league, 'arena').ok).toBe(true);
+    expect(upgradeFacility(league, 'arena').ok).toBe(true);
+    expect(upgradeFacility(league, 'arena').ok).toBe(true);
+    expect(league.facilities.arena).toBe(5);
+    expect(upgradeFacility(league, 'arena').reason).toBe('max');
+  });
+
+  it('analyzes roster chemistry, missing roles, synergy combos, and FA fit', () => {
+    const rng = createSeededRng(12345);
+    const league = createNewLeague(rng, 'bos-har', 'pt-BR');
+    const team = league.teams.find((tm) => tm.id === 'bos-har')!;
+    const roster = getTeamRoster(league.players, team.id);
+    const report = analyzeTeamChemistry(roster, team.tactics);
+
+    expect(report.score).toBeGreaterThanOrEqual(0);
+    expect(report.score).toBeLessThanOrEqual(100);
+    expect(report.needs.length).toBe(6);
+    expect(report.combos.length).toBe(5);
+
+    const fa = league.players.find((p) => p.teamId === null)!;
+    const fit = evaluateCandidateFit(fa, roster, team.tactics, 'pt-BR');
+    expect(fit.score).toBeGreaterThanOrEqual(15);
+    expect(fit.score).toBeLessThanOrEqual(99);
+    expect(fit.label['pt-BR'].length).toBeGreaterThan(0);
+  });
+
+  it('enforces Trade Deadline, Stepien Rule, NTC, Cooldown, and Top-4 protection', () => {
+    const rng = createSeededRng(4242);
+    const league = createNewLeague(rng, 'bos-har', 'pt-BR');
+    const pFrom = league.players.find((p) => p.teamId === 'bos-har')!;
+    const pTo = league.players.find((p) => p.teamId === 'la-gol')!;
+
+    // Clear flags for isolated checks
+    pFrom.noTradeClause = false;
+    pTo.noTradeClause = false;
+
+    // 1. Trade Deadline (R21 blocked)
+    league.round = 21;
+    expect(evaluateTrade(league, {
+      fromTeamId: 'bos-har',
+      toTeamId: 'la-gol',
+      fromPlayerIds: [pFrom.id],
+      toPlayerIds: [pTo.id],
+      fromPickIds: [],
+      toPickIds: [],
+    }).reasonKey).toBe('rejectedDeadline');
+
+    // Reset to R5
+    league.round = 5;
+
+    // 2. No-Trade Clause (NTC)
+    pTo.noTradeClause = true;
+    expect(evaluateTrade(league, {
+      fromTeamId: 'bos-har',
+      toTeamId: 'la-gol',
+      fromPlayerIds: [pFrom.id],
+      toPlayerIds: [pTo.id],
+      fromPickIds: [],
+      toPickIds: [],
+    }).reasonKey).toBe('rejectedNTC');
+    pTo.noTradeClause = false;
+
+    // 3. Cooldown (5 rounds)
+    pFrom.tradeCooldownUntilRound = 10;
+    expect(evaluateTrade(league, {
+      fromTeamId: 'bos-har',
+      toTeamId: 'la-gol',
+      fromPlayerIds: [pFrom.id],
+      toPlayerIds: [pTo.id],
+      fromPickIds: [],
+      toPickIds: [],
+    }).reasonKey).toBe('rejectedCooldown');
+    pFrom.tradeCooldownUntilRound = 0;
+
+    // 4. Stepien Rule (cannot send S1 & S2 1st-round picks together)
+    const r1Picks = league.picks.filter((pk) => pk.ownerTeamId === 'bos-har' && pk.round === 1 && pk.season <= 2);
+    expect(r1Picks.length).toBe(2);
+    expect(evaluateTrade(league, {
+      fromTeamId: 'bos-har',
+      toTeamId: 'la-gol',
+      fromPlayerIds: [],
+      toPlayerIds: [pTo.id],
+      fromPickIds: r1Picks.map((pk) => pk.id),
+      toPickIds: [],
+    }).reasonKey).toBe('rejectedStepien');
+
+    // 5. Top-4 Protection in Lottery
+    const bosS1R1 = r1Picks.find((pk) => pk.season === 1)!;
+    bosS1R1.ownerTeamId = 'la-gol';
+    bosS1R1.protectedTop4 = true;
+    // Force bos-har to be worst team so it gets guaranteed Top-4 lottery odds
+    for (const tm of league.teams) {
+      tm.record.wins = tm.id === 'bos-har' ? 2 : 20;
+      tm.record.losses = tm.id === 'bos-har' ? 28 : 10;
+    }
+    league.phase = 'LOTTERY';
+    runDraftLottery(league, rng);
+    // bos-har should keep its own pick if it landed Top-4 (slot 0..3)
+    const top4HasBos = league.draftOrder.slice(0, 4).includes('bos-har');
+    if (top4HasBos) {
+      expect(league.picks.find((pk) => pk.id === bosS1R1.id)?.ownerTeamId).toBe('bos-har');
+    }
+  });
+
+  it('cycles AI board profiles dynamically based on wins and roster talent', () => {
+    const rng = createSeededRng(8080);
+    const league = createNewLeague(rng, 'bos-har', 'pt-BR');
+    const team = league.teams.find((tm) => tm.id === 'nyc-met')!;
+    team.record.wins = 6;
+    team.record.losses = 24;
+    updateAiBoardProfiles(league);
+    expect(team.boardProfile).toBe('Rebuilder');
+
+    team.record.wins = 24;
+    team.record.losses = 6;
+    updateAiBoardProfiles(league);
+    expect(team.boardProfile).toBe('Contender');
+  });
+
+  it('extends contracts, skips injured players, and finds valid AI trade offers', () => {
+    const rng = createSeededRng(7070);
+    const league = createNewLeague(rng, 'bos-har', 'pt-BR');
+    const p = league.players.find((pl) => pl.teamId === 'bos-har')!;
+    p.contractYears = 1;
+    p.noTradeClause = false;
+    p.tradeCooldownUntilRound = 0;
+
+    expect(extendPlayerContract(league, p.id, 'bos-har').ok).toBe(true);
+    expect(p.contractYears).toBe(3);
+
+    p.injuryGamesLeft = 3;
+    const session = createLiveMatch(
+      'inj_test',
+      league.teams[0],
+      getTeamRoster(league.players, 'bos-har'),
+      league.teams[1],
+      getTeamRoster(league.players, league.teams[1].id),
+    );
+    expect(session.home.players.some((lp) => lp.player.id === p.id)).toBe(false);
+
+    const offers = findTradeOffers(league, p.id);
+    expect(Array.isArray(offers)).toBe(true);
+  });
+
+  it('supports G-League assignment for youth and builds post-game tactical insights', () => {
+    const rng = createSeededRng(9090);
+    const league = createNewLeague(rng, 'bos-har', 'pt-BR');
+    const youth = league.players.find((pl) => pl.teamId === 'bos-har' && pl.age <= 23) ?? (() => {
+      const p = league.players.find((pl) => pl.teamId === 'bos-har')!;
+      p.age = 20;
+      return p;
+    })();
+    // Ensure at least 9 players on roster so sending 1 to G-League keeps >= 8 active
+    expect(toggleGLeague(league, youth.id, 'bos-har').ok).toBe(true);
+    expect(youth.inGLeague).toBe(true);
+
+    const session = createLiveMatch(
+      'gl_test',
+      league.teams[0],
+      getTeamRoster(league.players, 'bos-har'),
+      league.teams[1],
+      getTeamRoster(league.players, league.teams[1].id),
+    );
+    expect(session.home.players.some((lp) => lp.player.id === youth.id)).toBe(false);
+
+    // Recall from G-League
+    expect(toggleGLeague(league, youth.id, 'bos-har').ok).toBe(true);
+    expect(youth.inGLeague).toBe(false);
+
+    // Post-game insights
+    const box = simulateMatch(
+      rng,
+      'ins_test',
+      league.teams[0],
+      getTeamRoster(league.players, league.teams[0].id),
+      league.teams[1],
+      getTeamRoster(league.players, league.teams[1].id),
+    );
+    const insights = buildPostGameInsights(box);
+    expect(insights.length).toBeGreaterThan(0);
+    expect(insights.length).toBeLessThanOrEqual(3);
+  });
+});

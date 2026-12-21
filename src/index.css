@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-display: "Barlow Condensed", "Inter", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-arena-bg: #090b10;
+  --color-arena-panel: #10141c;
+  --color-arena-card: #151a24;
+  --color-arena-border: #232a38;
+  --color-hardwood: #d97706;
+  --color-hardwood-light: #f59e0b;
+  --color-led-green: #22c55e;
+  --color-led-red: #ef4444;
+  --color-led-amber: #fbbf24;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  background-color: #090b10;
+}
+
+#root {
+  overflow-y: auto;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle dark arena court line texture */
+.arena-header-bg {
+  background:
+    radial-gradient(ellipse 80% 120% at 50% -20%, rgba(245, 158, 11, 0.14), transparent 65%),
+    linear-gradient(180deg, #10141c 0%, #090b10 100%);
+}
+
+.led-panel {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, transparent 100%),
+    #0b0e14;
+  border: 1px solid #232a38;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.led-glow-amber {
+  text-shadow: 0 0 14px rgba(245, 158, 11, 0.45);
+}
+
+.led-glow-red {
+  text-shadow: 0 0 14px rgba(239, 68, 68, 0.45);
+}
+
+/* Custom thin dark scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0b0e14;
+}
+::-webkit-scrollbar-thumb {
+  background: #283142;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3a465e;
+}
