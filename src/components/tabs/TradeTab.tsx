@@ -206,13 +206,21 @@ export function TradeTab({
                       OVR <b className="text-white">{p.ovr}</b> / POT <b className="text-emerald-300">{p.potential}</b> • {formatMoney(p.salary)}
                     </div>
                   </button>
-                  <button
-                    onClick={() => handleFindOffers(p)}
-                    className="p-1.5 rounded bg-[#1a2230] hover:bg-[#243044] border border-[#2d384d] text-amber-300 shrink-0"
-                    title={language === 'pt-BR' ? 'Ouvir ofertas da IA' : 'Find AI offers'}
-                  >
-                    <Search className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      onClick={() => onSelectPlayer(p)}
+                      className="px-2 py-1 rounded bg-[#1a2230] hover:bg-[#243044] border border-[#2d384d] text-[10px] font-semibold text-amber-300"
+                    >
+                      {language === 'pt-BR' ? 'Ver' : 'Info'}
+                    </button>
+                    <button
+                      onClick={() => handleFindOffers(p)}
+                      className="p-1.5 rounded bg-[#1a2230] hover:bg-[#243044] border border-[#2d384d] text-amber-300"
+                      title={language === 'pt-BR' ? 'Ouvir ofertas da IA' : 'Find AI offers'}
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               );
             })}

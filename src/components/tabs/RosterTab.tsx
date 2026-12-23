@@ -259,7 +259,6 @@ export function RosterTab({
           {freeAgents
             .map((fa) => ({ fa, fit: evaluateCandidateFit(fa, userRoster, userTeam.tactics, language) }))
             .sort((a, b) => b.fit.score - a.fit.score)
-            .slice(0, 12)
             .map(({ fa, fit }) => {
               const badgeClass =
                 fit.color === 'emerald'
