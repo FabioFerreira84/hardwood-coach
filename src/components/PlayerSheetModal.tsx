@@ -3,6 +3,7 @@ import { X, ArrowLeftRight } from 'lucide-react';
 import type { Language, Player, Team } from '../types/game';
 import { t } from '../i18n';
 import { formatMoney, formatPct } from '../engine/playerUtils';
+import { PlayerAvatar } from './PlayerAvatar';
 
 interface PlayerSheetModalProps {
   player: Player;
@@ -41,7 +42,9 @@ export function PlayerSheetModal({
       <div className="led-panel rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="p-4 arena-header-bg border-b border-[#232a38] flex items-center justify-between gap-3">
-          <div>
+          <div className="flex items-center gap-3 min-w-0">
+            <PlayerAvatar player={player} team={team} size="lg" />
+            <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
                 {player.pos}{player.secondaryPos ? `/${player.secondaryPos}` : ''}
@@ -56,9 +59,10 @@ export function PlayerSheetModal({
               {player.trait && <span className="text-amber-400 font-semibold">• {tr.traits[player.trait]}</span>}
               <span className="text-emerald-400 font-mono">{formatMoney(player.salary)} ({player.contractYears}y)</span>
             </div>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 shrink-0">
             <div className="text-center">
               <div className="text-[10px] font-mono text-zinc-500">OVR</div>
               <div className="font-mono text-3xl font-bold text-amber-400 led-glow-amber">{player.ovr}</div>

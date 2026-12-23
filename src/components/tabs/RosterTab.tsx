@@ -15,6 +15,7 @@ import { evaluateCandidateFit } from '../../engine/chemistry';
 import { formatMoney, formatPct } from '../../engine/playerUtils';
 import { CourtClipboard } from '../CourtClipboard';
 import { ChemistryPanel } from '../ChemistryPanel';
+import { PlayerAvatar } from '../PlayerAvatar';
 
 interface RosterTabProps {
   league: LeagueState;
@@ -139,23 +140,28 @@ export function RosterTab({
               return (
                 <tr key={p.id} className="border-b border-[#1a202d] hover:bg-[#151a24]">
                   <td className="py-2 pr-2 whitespace-nowrap">
-                    <button onClick={() => onSelectPlayer(p)} className="font-semibold text-white hover:text-amber-300 text-left flex items-center gap-1.5">
-                      <span>{p.name}</span>
-                      {injured && (
-                        <span className="px-1 py-0.5 rounded bg-red-500/20 text-red-300 font-mono text-[9px] font-bold">
-                          DM {p.injuryGamesLeft}g
-                        </span>
-                      )}
-                      {p.inGLeague && (
-                        <span className="px-1 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-mono text-[9px] font-bold">
-                          G-LEAGUE
-                        </span>
-                      )}
+                    <button onClick={() => onSelectPlayer(p)} className="font-semibold text-white hover:text-amber-300 text-left flex items-center gap-2">
+                      <PlayerAvatar player={p} team={userTeam} size="sm" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span>{p.name}</span>
+                          {injured && (
+                            <span className="px-1 py-0.5 rounded bg-red-500/20 text-red-300 font-mono text-[9px] font-bold">
+                              DM {p.injuryGamesLeft}g
+                            </span>
+                          )}
+                          {p.inGLeague && (
+                            <span className="px-1 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-mono text-[9px] font-bold">
+                              G-LEAGUE
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-zinc-500 font-normal flex items-center gap-1.5">
+                          <span>{tr.tendencies[p.tendency]}</span>
+                          {p.trait && <span className="text-amber-400">• {tr.traits[p.trait]}</span>}
+                        </div>
+                      </div>
                     </button>
-                    <div className="text-[10px] text-zinc-500 flex items-center gap-1.5">
-                      <span>{tr.tendencies[p.tendency]}</span>
-                      {p.trait && <span className="text-amber-400">• {tr.traits[p.trait]}</span>}
-                    </div>
                   </td>
                   <td className="py-2 px-1.5 font-mono text-zinc-300">{p.pos}</td>
                   <td className="py-2 px-1.5 text-right font-mono text-zinc-400">{p.age}</td>

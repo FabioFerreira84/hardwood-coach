@@ -12,7 +12,7 @@ import {
   type LiveMatchSession,
 } from '../engine/matchEngine';
 import { formatClock } from '../engine/playerUtils';
-import { playBuzzer, playSwish, playWhistle } from '../utils/sound';
+import { playBuzzer, playCrowdPop, playSqueak, playSwish, playWhistle } from '../utils/sound';
 import { TeamLogo } from './TeamLogo';
 import { LiveCourtView } from './LiveCourtView';
 
@@ -50,8 +50,15 @@ export function LiveMatchModal({
     }
     setTimeoutOpen(false);
     stepLiveQuarter(() => Math.random(), session);
-    if (session.finished) playBuzzer(muted);
-    else playSwish(muted);
+    if (session.finished) {
+      playBuzzer(muted);
+      playCrowdPop(muted);
+    } else if (session.home.runPoints >= 6 || session.away.runPoints >= 6) {
+      playSwish(muted);
+      playCrowdPop(muted);
+    } else {
+      playSwish(muted);
+    }
     forceUpdate();
   };
 
@@ -82,6 +89,7 @@ export function LiveMatchModal({
   const handleCourtClick = (onCourtPlayerId: string) => {
     if (!selectedBenchId) return;
     if (substituteLivePlayer(session, userSide, onCourtPlayerId, selectedBenchId)) {
+      playSqueak(muted);
       playWhistle(muted);
       setSelectedBenchId(null);
       forceUpdate();
