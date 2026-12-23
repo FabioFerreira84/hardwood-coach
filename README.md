@@ -1,6 +1,6 @@
 # Hardwood Coach
 
-**Live Demo:** https://hardwood-coach.pachinko-defense.workers.dev
+**Live Demo:** https://hardwood-coach.pachinko-defense.workers.dev · **More Games:** [Fabio Labs Portfolio](https://fabio-games-portfolio.pachinko-defense.workers.dev)
 
 A bilingual (`PT-BR` / `EN`) American basketball GM & coaching simulation built with **React 19, TypeScript, Vite, Tailwind CSS v4, and Vitest**.
 
