@@ -81,7 +81,7 @@ export function analyzeTeamChemistry(
   const shooters = starters.filter((p) => p.trait === '3&D' || p.attrs.tpt >= 76);
   const hasRebounder = roster.some((p) => p.trait === 'GlassCleaner' || p.attrs.reb >= 82);
   const hasClutch = roster.some((p) => p.trait === 'Clutch');
-  const hasSixth = bench.some((p) => p.trait === 'SixthMan' || p.trait === 'Microwave');
+  const hasSixth = bench.some((p) => p.trait === 'SixthMan' || p.trait === 'Microwave' || p.trait === 'Q4Closer');
 
   const startersHasGeneral = starters.some((p) => p.trait === 'FloorGeneral' || p.attrs.ply >= 78);
   const startersHasFinisher = starters.some(
@@ -224,7 +224,7 @@ export function evaluateCandidateFit(
       (need.key === 'spacing' && (candidate.trait === '3&D' || candidate.attrs.tpt >= 76)) ||
       (need.key === 'rebounder' && (candidate.trait === 'GlassCleaner' || candidate.attrs.reb >= 80)) ||
       (need.key === 'clutch' && candidate.trait === 'Clutch') ||
-      (need.key === 'sixth_man' && (candidate.trait === 'SixthMan' || candidate.trait === 'Microwave'))
+      (need.key === 'sixth_man' && (candidate.trait === 'SixthMan' || candidate.trait === 'Microwave' || candidate.trait === 'Q4Closer'))
     ) {
       score += 20;
       reasons.push(lang === 'pt-BR' ? `Cobre falta: ${need.label['pt-BR']}` : `Fills need: ${need.label.en}`);

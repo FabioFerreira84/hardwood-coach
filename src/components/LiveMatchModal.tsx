@@ -1,12 +1,15 @@
-import { useState } from 'react';
-import { Flame, Pause, Play, RefreshCw, Shield, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { FastForward, Flame, Pause, Play, RefreshCw, Shield, X } from 'lucide-react';
 import type { BoxScore, DefensiveScheme, Language, OffensiveFocus } from '../types/game';
 import { t } from '../i18n';
 import {
   callTimeout,
+  clearLiveMatch,
   finalizeLiveMatch,
+  saveLiveMatch,
   setLiveAutoSubs,
   setLiveTactics,
+  stepLivePossession,
   stepLiveQuarter,
   substituteLivePlayer,
   type LiveMatchSession,
@@ -37,7 +40,44 @@ export function LiveMatchModal({
   const [, setTick] = useState(0);
   const [selectedBenchId, setSelectedBenchId] = useState<string | null>(null);
   const [timeoutOpen, setTimeoutOpen] = useState(false);
-  const forceUpdate = () => setTick((v) => v + 1);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [speed, setSpeed] = useState<1 | 2 | 4>(2);
+  const forceUpdate = () => {
+    if (session.finished) clearLiveMatch();
+    else saveLiveMatch(session);
+    setTick((v) => v + 1);
+  };
+
+  const isClutchLive =
+    !session.finished &&
+    session.quarter >= 4 &&
+    session.clockSec <= 120 &&
+    Math.abs(session.home.score - session.away.score) <= 6;
+
+  useEffect(() => {
+    if (!isPlaying || session.finished) return;
+    const delayMs = speed === 1 ? 650 : speed === 2 ? 320 : 140;
+    const timer = window.setInterval(() => {
+      const prevEventsLen = session.events.length;
+      const ended = stepLivePossession(() => Math.random(), session);
+      const last = session.events.length > prevEventsLen ? session.events[session.events.length - 1] : null;
+      if (ended) {
+        setIsPlaying(false);
+        if (session.finished) {
+          playBuzzer(muted);
+          playCrowdPop(muted);
+        } else {
+          playWhistle(muted);
+        }
+      } else if (last?.type === '3PT_MAKE' || last?.type === 'BUZZER' || last?.type === 'RUN') {
+        playSwish(muted);
+      } else if (last?.type === 'TIMEOUT') {
+        playWhistle(muted);
+      }
+      forceUpdate();
+    }, delayMs);
+    return () => window.clearInterval(timer);
+  }, [isPlaying, speed, session, muted]);
 
   const userSide: 'home' | 'away' = session.home.team.id === userTeamId ? 'home' : 'away';
   const userState = userSide === 'home' ? session.home : session.away;
@@ -48,6 +88,7 @@ export function LiveMatchModal({
       onFinish(finalizeLiveMatch(session));
       return;
     }
+    setIsPlaying(false);
     setTimeoutOpen(false);
     stepLiveQuarter(() => Math.random(), session);
     if (session.finished) {
@@ -62,7 +103,14 @@ export function LiveMatchModal({
     forceUpdate();
   };
 
+  const handleTogglePlay = () => {
+    if (session.finished) return;
+    setTimeoutOpen(false);
+    setIsPlaying((p) => !p);
+  };
+
   const handleSimRest = () => {
+    setIsPlaying(false);
     setTimeoutOpen(false);
     let guard = 0;
     while (!session.finished && guard < 10) {
@@ -74,6 +122,7 @@ export function LiveMatchModal({
   };
 
   const handleTimeout = () => {
+    setIsPlaying(false);
     if (callTimeout(session, userSide)) {
       playWhistle(muted);
       setTimeoutOpen(true);
@@ -123,13 +172,24 @@ export function LiveMatchModal({
             </div>
 
             <div className="px-2 sm:px-3 text-center">
-              <div className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#151a24] border border-[#2a3345] text-emerald-400">
+              <div
+                className={`font-mono text-xs font-bold px-2 py-0.5 rounded border tabular-nums ${
+                  isClutchLive
+                    ? 'bg-red-500/20 border-red-500/60 text-red-300 animate-pulse'
+                    : 'bg-[#151a24] border-[#2a3345] text-emerald-400'
+                }`}
+              >
                 {session.finished
                   ? tr.live.final
                   : session.quarter <= 4
-                  ? `${tr.live.quarter}${session.quarter}`
-                  : `${tr.live.ot}${session.quarter - 4}`}
+                  ? `${tr.live.quarter}${session.quarter} ${formatClock(session.clockSec)}`
+                  : `${tr.live.ot}${session.quarter - 4} ${formatClock(session.clockSec)}`}
               </div>
+              {isClutchLive && (
+                <div className="text-[9px] font-mono font-extrabold text-red-400 tracking-wider mt-0.5">
+                  CLUTCH
+                </div>
+              )}
               <div className="text-[10px] font-mono text-zinc-500 mt-0.5 tabular-nums">
                 {session.home.quarterScores.map((q, i) => `${q}-${session.away.quarterScores[i]}`).join(' | ') || '0-0'}
               </div>
@@ -198,10 +258,38 @@ export function LiveMatchModal({
                   {tr.actions.timeout} ({userState.timeoutsLeft})
                 </button>
                 <button
-                  onClick={handleNextQuarter}
-                  className="px-4 py-1.5 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-black flex items-center gap-1.5"
+                  onClick={handleTogglePlay}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
+                    isPlaying
+                      ? 'bg-emerald-500 hover:bg-emerald-400 text-black'
+                      : 'bg-amber-500 hover:bg-amber-400 text-black'
+                  }`}
                 >
-                  <Play className="w-3.5 h-3.5" />
+                  {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  {isPlaying
+                    ? language === 'pt-BR' ? 'Pausar' : 'Pause'
+                    : language === 'pt-BR' ? 'Ao Vivo' : 'Watch Live'}
+                </button>
+                <div className="flex rounded-lg overflow-hidden border border-[#232a38] bg-[#151a24]" role="group" aria-label={language === 'pt-BR' ? 'Velocidade da simulação' : 'Simulation speed'}>
+                  {([1, 2, 4] as const).map((s) => (
+                    <button
+                      key={s}
+                      onClick={() => setSpeed(s)}
+                      aria-pressed={speed === s}
+                      aria-label={`${s}x`}
+                      className={`px-2 py-1.5 font-mono text-[10px] font-bold transition ${
+                        speed === s ? 'bg-amber-500/25 text-amber-300' : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {s}x
+                    </button>
+                  ))}
+                </div>
+                <button
+                  onClick={handleNextQuarter}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#151a24] hover:bg-[#1f2634] text-amber-300 border border-amber-500/30 flex items-center gap-1.5"
+                >
+                  <FastForward className="w-3.5 h-3.5" />
                   {tr.actions.nextQuarter}
                 </button>
                 <button
@@ -282,16 +370,28 @@ export function LiveMatchModal({
                     <button
                       key={p.player.id}
                       onClick={() => handleCourtClick(p.player.id)}
+                      aria-label={`${language === 'pt-BR' ? 'Em quadra' : 'On court'}: ${p.player.name}, ${p.slotPos}, ${Math.round(p.stamina)}%`}
                       className={`w-full text-left px-3 py-1.5 rounded-lg border text-xs flex items-center justify-between gap-2 transition ${
                         selectedBenchId
                           ? 'bg-amber-500/10 border-amber-500/50 hover:bg-amber-500/20 cursor-pointer'
                           : 'bg-[#151a24] border-[#232a38]'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <span className="font-mono text-[10px] text-amber-400 mr-1.5">{p.player.pos}</span>
-                        <span className="font-semibold text-white">{p.player.name}</span>
+                      <div className="min-w-0 flex items-center">
+                        <span className="font-mono text-[10px] text-amber-400 mr-1.5">{p.slotPos}</span>
+                        <span className="font-semibold text-white truncate">{p.player.name}</span>
                         <span className="ml-1.5 font-mono text-[10px] text-zinc-500">{p.player.ovr}</span>
+                        {p.player.trait === 'Q4Closer' && (
+                          <span
+                            className={`ml-1.5 px-1 rounded font-mono text-[9px] font-bold ${
+                              session.quarter >= 4 && !p.startedGame
+                                ? 'bg-amber-500 text-black'
+                                : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                            }`}
+                          >
+                            4ºQ
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums shrink-0">
                         <span className="text-white font-bold">{p.line.pts}p</span>
@@ -318,6 +418,8 @@ export function LiveMatchModal({
                       key={p.player.id}
                       disabled={p.line.fouledOut}
                       onClick={() => setSelectedBenchId(selectedBenchId === p.player.id ? null : p.player.id)}
+                      aria-pressed={selectedBenchId === p.player.id}
+                      aria-label={`${language === 'pt-BR' ? 'Banco' : 'Bench'}: ${p.player.name}, ${p.player.pos}, ${Math.round(p.stamina)}%`}
                       className={`w-full text-left px-3 py-1.5 rounded-lg border text-xs flex items-center justify-between gap-2 transition ${
                         selectedBenchId === p.player.id
                           ? 'bg-emerald-500/20 border-emerald-500 text-emerald-100'
@@ -326,10 +428,15 @@ export function LiveMatchModal({
                           : 'bg-[#10141c] border-[#232a38] hover:border-zinc-500'
                       }`}
                     >
-                      <div>
+                      <div className="flex items-center min-w-0">
                         <span className="font-mono text-[10px] text-zinc-400 mr-1.5">{p.player.pos}</span>
-                        <span className="text-zinc-200">{p.player.name}</span>
+                        <span className="text-zinc-200 truncate">{p.player.name}</span>
                         <span className="ml-1.5 font-mono text-[10px] text-zinc-500">{p.player.ovr}</span>
+                        {p.player.trait === 'Q4Closer' && (
+                          <span className="ml-1.5 px-1 rounded font-mono text-[9px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                            4ºQ
+                          </span>
+                        )}
                         {p.line.fouledOut && <span className="ml-1.5 text-[10px] text-red-400">{tr.live.fouledOut}</span>}
                       </div>
                       <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">

@@ -127,6 +127,7 @@ export const dict = {
       GlassCleaner: 'Limpador',
       Slasher: 'Infiltrador',
       Microwave: 'Esquenta Rápido',
+      Q4Closer: 'Terror do 4ºQ',
     },
     tendencies: {
       Chucker: 'Volume Alto',
@@ -287,6 +288,7 @@ export const dict = {
       GlassCleaner: 'Glass Cleaner',
       Slasher: 'Slasher',
       Microwave: 'Microwave',
+      Q4Closer: 'Q4 Closer',
     },
     tendencies: {
       Chucker: 'High Volume',

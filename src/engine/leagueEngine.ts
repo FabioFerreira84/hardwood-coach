@@ -788,10 +788,29 @@ export function advanceToNextSeason(state: LeagueState, rng: Rng): LeagueState {
 }
 
 export const STORAGE_KEY = 'hardwood_coach_save_v1';
+const CURRENT_SAVE_VERSION = 2;
+
+export function migrateLeagueSave(parsed: LeagueState): LeagueState {
+  if (!parsed.records) {
+    parsed.records = emptyLeagueRecords();
+  }
+  if (!parsed.facilities) {
+    parsed.facilities = { trainingCenter: 1, medicalLab: 1, arena: 1 };
+  }
+  if (typeof parsed.budget !== 'number') {
+    parsed.budget = 18;
+  }
+  for (const p of parsed.players) {
+    if (typeof p.targetMinutes !== 'number') p.targetMinutes = p.ovr >= 80 ? 32 : 18;
+    if (typeof p.fatigue !== 'number') p.fatigue = 0;
+  }
+  parsed.version = CURRENT_SAVE_VERSION;
+  return parsed;
+}
 
 export function saveLeague(state: LeagueState) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, version: CURRENT_SAVE_VERSION }));
   } catch (err) {
     console.error('Failed to save Hardwood Coach state:', err);
   }
@@ -805,16 +824,7 @@ export function loadLeague(): LeagueState | null {
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.teams) || !Array.isArray(parsed.players)) {
       return null;
     }
-    if (!parsed.records) {
-      parsed.records = emptyLeagueRecords();
-    }
-    if (!parsed.facilities) {
-      parsed.facilities = { trainingCenter: 1, medicalLab: 1, arena: 1 };
-    }
-    if (typeof parsed.budget !== 'number') {
-      parsed.budget = 18;
-    }
-    return parsed;
+    return migrateLeagueSave(parsed);
   } catch (err) {
     console.error('Failed to load Hardwood Coach state:', err);
     return null;

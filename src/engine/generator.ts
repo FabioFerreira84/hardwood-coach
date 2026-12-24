@@ -36,6 +36,7 @@ const TRAITS: Trait[] = [
   'GlassCleaner',
   'Slasher',
   'Microwave',
+  'Q4Closer',
 ];
 const TENDENCIES: Tendency[] = ['Balanced', 'Balanced', 'Perimeter', 'Interior', 'PassFirst', 'Chucker'];
 
@@ -62,6 +63,10 @@ function generateAttrsForPos(rng: Rng, pos: Position, targetOvr: number): Player
 function pickTraitForPos(rng: Rng, pos: Position, ovr: number): Trait | null {
   const chance = ovr >= 82 ? 0.85 : ovr >= 75 ? 0.55 : 0.25;
   if (rng() > chance) return null;
+  // Rare specialist trait for bench scorers (keeps Q4Closer special instead of flooding every bench)
+  if (pos !== 'C' && ovr >= 74 && ovr <= 86 && rng() < 0.08) {
+    return 'Q4Closer';
+  }
   if (pos === 'PG') return pick(rng, ['FloorGeneral', 'Clutch', 'Microwave', 'Slasher'] as const);
   if (pos === 'SG') return pick(rng, ['3&D', 'Microwave', 'Clutch', 'SixthMan', 'Slasher'] as const);
   if (pos === 'SF') return pick(rng, ['3&D', 'Slasher', 'Clutch', 'SixthMan'] as const);

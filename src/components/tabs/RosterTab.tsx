@@ -155,10 +155,31 @@ export function RosterTab({
                               G-LEAGUE
                             </span>
                           )}
+                          {!injured && p.fatigue >= 35 && (
+                            <span
+                              className="px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-mono text-[9px] font-bold"
+                              title={language === 'pt-BR' ? `Fadiga alta (${p.fatigue}%) — maior risco de lesão` : `High fatigue (${p.fatigue}%) — higher injury risk`}
+                            >
+                              {language === 'pt-BR' ? `FAD ${p.fatigue}%` : `FAT ${p.fatigue}%`}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[10px] text-zinc-500 font-normal flex items-center gap-1.5">
                           <span>{tr.tendencies[p.tendency]}</span>
-                          {p.trait && <span className="text-amber-400">• {tr.traits[p.trait]}</span>}
+                          {p.trait && (
+                            <span
+                              className="text-amber-400"
+                              title={
+                                p.trait === 'Q4Closer'
+                                  ? language === 'pt-BR'
+                                    ? 'Bônus máximo no 4ºQ vindo do banco (+7/+9 OVR e prioridade de ataque).'
+                                    : 'Peak Q4 bonus off the bench (+7/+9 OVR and usage boost).'
+                                  : undefined
+                              }
+                            >
+                              • {tr.traits[p.trait]}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </button>

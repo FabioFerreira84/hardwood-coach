@@ -8,6 +8,7 @@ import {
   setLiveAutoSubs,
   setLiveTactics,
   simulateMatch,
+  stepLivePossession,
   stepLiveQuarter,
   substituteLivePlayer,
 } from '../matchEngine';
@@ -140,6 +141,141 @@ describe('Hardwood Coach — Match Engine Calibration (1,000 games)', () => {
     const finalBox = finalizeLiveMatch(session);
     expect(finalBox.home.score).not.toBe(finalBox.away.score);
     expect(finalBox.mvpPlayerId.length).toBeGreaterThan(0);
+  });
+
+  it('starts a balanced PG/SG/SF/PF/C lineup and supports fluid possession-by-possession play', () => {
+    const rng = createSeededRng(12345);
+    const league = createNewLeague(rng, 'bos-har', 'pt-BR');
+    const home = league.teams[0];
+    const away = league.teams[1];
+    const session = createLiveMatch(
+      'live_pos',
+      home,
+      getTeamRoster(league.players, home.id),
+      away,
+      getTeamRoster(league.players, away.id),
+    );
+
+    const slots = session.home.players.filter((p) => p.onCourt).map((p) => p.slotPos).sort();
+    expect(slots).toEqual(['C', 'PF', 'PG', 'SF', 'SG']);
+
+    const initialClock = session.clockSec;
+    const endedFirst = stepLivePossession(rng, session);
+    expect(endedFirst).toBe(false);
+    expect(session.clockSec).toBeLessThanOrEqual(initialClock);
+    expect(session.quarterPossIndex).toBe(1);
+
+    let steps = 1;
+    let ended = false;
+    while (!ended && steps < 100) {
+      ended = stepLivePossession(rng, session);
+      steps++;
+    }
+    expect(ended).toBe(true);
+    expect(session.home.quarterScores.length).toBe(1);
+    expect(session.quarter).toBe(2);
+  });
+
+  it('benches starters in garbage time and activates Q4Closer bench players in Q4', () => {
+    const rng = createSeededRng(9876);
+    const league = createNewLeague(rng, 'chi-bul', 'pt-BR');
+    const home = league.teams[0];
+    const away = league.teams[1];
+    const homeRoster = getTeamRoster(league.players, home.id);
+    const awayRoster = getTeamRoster(league.players, away.id);
+
+    // Garbage time test: down by 35 entering Q4
+    const blowout = createLiveMatch('blowout_1', home, homeRoster, away, awayRoster);
+    blowout.quarter = 4;
+    blowout.home.score = 70;
+    blowout.away.score = 105;
+    for (const p of blowout.home.players) {
+      if (p.startedGame) {
+        p.line.minutes = 28;
+        p.stamina = 48;
+      } else {
+        p.line.minutes = 2;
+        p.stamina = 98;
+      }
+    }
+    stepLivePossession(rng, blowout);
+    const startersLeftOnCourt = blowout.home.players.filter((p) => p.onCourt && p.startedGame).length;
+    expect(startersLeftOnCourt).toBeLessThanOrEqual(2);
+
+    // Q4Closer bench test: close game in Q4 should bring bench Q4Closer onto the floor
+    const closeGame = createLiveMatch('close_q4', home, homeRoster, away, awayRoster);
+    const benchCandidate = closeGame.home.players.find((p) => !p.startedGame)!;
+    const starterSamePos = closeGame.home.players.find((p) => p.onCourt && p.slotPos === benchCandidate.player.pos);
+    if (starterSamePos) {
+      starterSamePos.line.minutes = 26;
+      starterSamePos.stamina = 58;
+    }
+    benchCandidate.player = { ...benchCandidate.player, trait: 'Q4Closer', ovr: 84 };
+    benchCandidate.stamina = 95;
+    closeGame.quarter = 4;
+    closeGame.home.score = 88;
+    closeGame.away.score = 90;
+    stepLivePossession(rng, closeGame);
+    expect(benchCandidate.onCourt).toBe(true);
+  });
+
+  it('allows AI to call timeout when opponent goes on a big scoring run', () => {
+    const rng = createSeededRng(555);
+    const league = createNewLeague(rng, 'bos-har', 'pt-BR');
+    const home = league.teams[0];
+    const away = league.teams[1];
+    const session = createLiveMatch(
+      'ai_to',
+      home,
+      getTeamRoster(league.players, home.id),
+      away,
+      getTeamRoster(league.players, away.id),
+    );
+    session.quarter = 2;
+    session.quarterStarted = true;
+    session.quarterTotalPoss = 48;
+    session.quarterPossIndex = 1; // away possession while on a run
+    session.home.score = 32;
+    session.away.score = 42;
+    session.away.runPoints = 10;
+    session.lastScorerSide = 'away';
+    session.home.timeoutsLeft = 4;
+
+    stepLivePossession(rng, session);
+    expect(session.home.timeoutsLeft).toBeLessThan(4);
+    expect(session.events.some((e) => e.type === 'TIMEOUT')).toBe(true);
+  });
+
+  it('keeps minute distribution capped and game margins balanced across 600 games', () => {
+    const rng = createSeededRng(20261223);
+    const league = createNewLeague(rng, 'bos-har', 'pt-BR');
+    let blow30 = 0;
+    let totalTop1Min = 0;
+    let games = 0;
+
+    for (let i = 0; i < 600; i++) {
+      const h = league.teams[i % league.teams.length];
+      const a = league.teams[(i * 5 + 3) % league.teams.length];
+      if (h.id === a.id) continue;
+      const box = simulateMatch(
+        rng,
+        `bal_${i}`,
+        h,
+        getTeamRoster(league.players, h.id),
+        a,
+        getTeamRoster(league.players, a.id),
+      );
+      games++;
+      if (Math.abs(box.home.score - box.away.score) >= 30) blow30++;
+      for (const side of [box.home, box.away]) {
+        totalTop1Min += Math.max(...side.players.map((p) => p.minutes));
+      }
+    }
+
+    const avgTop1Min = totalTop1Min / (games * 2);
+    const blow30Pct = (blow30 / games) * 100;
+    expect(avgTop1Min).toBeLessThan(38.5);
+    expect(blow30Pct).toBeLessThan(12);
   });
 });
 
@@ -460,6 +596,6 @@ describe('Hardwood Coach — League, Schedule, Trades & Multi-Season Loop', () =
     );
     const insights = buildPostGameInsights(box);
     expect(insights.length).toBeGreaterThan(0);
-    expect(insights.length).toBeLessThanOrEqual(3);
+    expect(insights.length).toBeLessThanOrEqual(4);
   });
 });

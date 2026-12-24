@@ -11,7 +11,8 @@ export type Trait =
   | 'SixthMan'
   | 'GlassCleaner'
   | 'Slasher'
-  | 'Microwave';
+  | 'Microwave'
+  | 'Q4Closer';
 
 export type Tendency = 'Chucker' | 'Balanced' | 'PassFirst' | 'Interior' | 'Perimeter';
 

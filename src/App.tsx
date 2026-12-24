@@ -15,9 +15,9 @@ import {
 import type { BoxScore, Language, LeagueState, Player } from './types/game';
 import { t, REGULAR_SEASON_ROUNDS } from './i18n';
 import { createNewLeague } from './engine/generator';
-import { loadLeague, saveLeague, simulateCurrentRound } from './engine/leagueEngine';
+import { loadLeague, migrateLeagueSave, saveLeague, simulateCurrentRound } from './engine/leagueEngine';
 import { calcTeamPayroll, formatMoney, getTeamRoster } from './engine/playerUtils';
-import { createLiveMatch, type LiveMatchSession } from './engine/matchEngine';
+import { clearLiveMatch, createLiveMatch, loadLiveMatch, type LiveMatchSession } from './engine/matchEngine';
 import { TeamLogo } from './components/TeamLogo';
 import { BoxScoreModal } from './components/BoxScoreModal';
 import { LiveMatchModal } from './components/LiveMatchModal';
@@ -37,7 +37,7 @@ export default function App() {
   const [tab, setTab] = useState<TabId>('hub');
   const [muted, setMuted] = useState(false);
   const [langChoice, setLangChoice] = useState<Language>(() => loadLeague()?.language ?? 'pt-BR');
-  const [liveSession, setLiveSession] = useState<LiveMatchSession | null>(null);
+  const [liveSession, setLiveSession] = useState<LiveMatchSession | null>(() => loadLiveMatch());
   const [boxModal, setBoxModal] = useState<BoxScore | null>(null);
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -98,6 +98,7 @@ export default function App() {
   const handleResetLeague = () => {
     if (window.confirm(tr.actions.resetConfirm)) {
       localStorage.removeItem('hardwood_coach_save_v1');
+      clearLiveMatch();
       setLeague(null);
       setLiveSession(null);
       setBoxModal(null);
@@ -125,7 +126,7 @@ export default function App() {
           setToast(tr.misc.saveInvalid);
           return;
         }
-        setLeague(parsed);
+        setLeague(migrateLeagueSave(parsed));
         setLangChoice(parsed.language ?? 'pt-BR');
         setToast(tr.misc.saveImported);
       } catch {
@@ -268,7 +269,7 @@ export default function App() {
         })}
       </nav>
 
-      {liveSession && <LiveMatchModal session={liveSession} userTeamId={userTeam.id} language={lang} muted={muted} onFinish={handleFinishLive} onCancel={() => setLiveSession(null)} />}
+      {liveSession && <LiveMatchModal session={liveSession} userTeamId={userTeam.id} language={lang} muted={muted} onFinish={(box) => { clearLiveMatch(); handleFinishLive(box); }} onCancel={() => { clearLiveMatch(); setLiveSession(null); }} />}
       {boxModal && <BoxScoreModal box={boxModal} teams={league.teams} language={lang} onClose={() => setBoxModal(null)} />}
       {selectedPlayer && <PlayerSheetModal player={selectedPlayer} allPlayers={league.players} teams={league.teams} language={lang} onClose={() => setSelectedPlayer(null)} />}
       {toast && <div className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-amber-500 text-black text-xs font-bold shadow-lg">{toast}</div>}
