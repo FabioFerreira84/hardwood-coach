@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { Language, Position } from '../types/game';
 import type { LiveMatchSession, LivePlayerState } from '../engine/matchEngine';
 
@@ -11,38 +12,57 @@ interface Spot {
   y: number;
 }
 
-// Half-court offensive/defensive sets by real tactical slot (left hoop = home def, right hoop = home off)
+// Tip-off / dead-ball formation: teams clearly separated on each side of half court
+const HOME_TIPOFF_SPOTS: Record<Position, Spot> = {
+  C:  { x: 44, y: 50 },
+  PF: { x: 37, y: 32 },
+  SF: { x: 37, y: 68 },
+  SG: { x: 26, y: 24 },
+  PG: { x: 23, y: 76 },
+};
+
+const AWAY_TIPOFF_SPOTS: Record<Position, Spot> = {
+  C:  { x: 56, y: 50 },
+  PF: { x: 63, y: 32 },
+  SF: { x: 63, y: 68 },
+  SG: { x: 74, y: 24 },
+  PG: { x: 77, y: 76 },
+};
+
+// Half-court offensive/defensive sets with guaranteed horizontal spacing (never overlapping!)
 const HOME_OFF_SPOTS: Record<Position, Spot> = {
-  PG: { x: 64, y: 50 },
-  SG: { x: 74, y: 18 },
-  SF: { x: 76, y: 82 },
-  PF: { x: 85, y: 28 },
-  C:  { x: 87, y: 66 },
-};
-
-const HOME_DEF_SPOTS: Record<Position, Spot> = {
-  PG: { x: 32, y: 50 },
-  SG: { x: 25, y: 22 },
-  SF: { x: 25, y: 78 },
-  PF: { x: 16, y: 31 },
-  C:  { x: 14, y: 66 },
-};
-
-const AWAY_OFF_SPOTS: Record<Position, Spot> = {
-  PG: { x: 36, y: 50 },
-  SG: { x: 26, y: 18 },
-  SF: { x: 24, y: 82 },
-  PF: { x: 15, y: 28 },
-  C:  { x: 13, y: 66 },
+  PG: { x: 58, y: 50 },
+  SG: { x: 66, y: 17 },
+  SF: { x: 66, y: 83 },
+  PF: { x: 77, y: 27 },
+  C:  { x: 79, y: 69 },
 };
 
 const AWAY_DEF_SPOTS: Record<Position, Spot> = {
-  PG: { x: 68, y: 50 },
-  SG: { x: 75, y: 22 },
-  SF: { x: 75, y: 78 },
-  PF: { x: 84, y: 31 },
-  C:  { x: 86, y: 66 },
+  PG: { x: 67, y: 50 },
+  SG: { x: 75, y: 21 },
+  SF: { x: 75, y: 79 },
+  PF: { x: 86, y: 31 },
+  C:  { x: 88, y: 65 },
 };
+
+const AWAY_OFF_SPOTS: Record<Position, Spot> = {
+  PG: { x: 42, y: 50 },
+  SG: { x: 34, y: 17 },
+  SF: { x: 34, y: 83 },
+  PF: { x: 23, y: 27 },
+  C:  { x: 21, y: 69 },
+};
+
+const HOME_DEF_SPOTS: Record<Position, Spot> = {
+  PG: { x: 33, y: 50 },
+  SG: { x: 25, y: 21 },
+  SF: { x: 25, y: 79 },
+  PF: { x: 14, y: 31 },
+  C:  { x: 12, y: 65 },
+};
+
+const SLOT_PHASE: Record<Position, number> = { PG: 0, SG: 1.4, SF: 2.8, PF: 4.1, C: 5.2 };
 
 function getAnimatedSpot(
   base: Spot,
@@ -51,27 +71,34 @@ function getAnimatedSpot(
   isOffense: boolean,
   isActor: boolean,
   playKind: LiveMatchSession['lastPlayKind'],
+  livePhase: number,
+  isDeadBall: boolean,
 ): Spot {
+  if (isDeadBall) return base;
+
   const phase = possIndex % 4;
-  const wobbleX = phase === 1 ? 3 : phase === 2 ? -2.5 : phase === 3 ? 1.5 : 0;
-  const wobbleY = phase === 1 ? -4 : phase === 2 ? 4.5 : phase === 3 ? -2 : 2;
-  let x = base.x + (isOffense ? wobbleX : wobbleX * 0.45);
-  let y = base.y + (isOffense ? wobbleY : wobbleY * 0.45);
+  const wobbleX = phase === 1 ? 2.2 : phase === 2 ? -1.8 : phase === 3 ? 1.2 : 0;
+  const wobbleY = phase === 1 ? -3.0 : phase === 2 ? 3.2 : phase === 3 ? -1.5 : 1.5;
+
+  // Continuous subtle player motion between events
+  const driftX = Math.sin(livePhase * 1.6 + SLOT_PHASE[slot]) * (isOffense ? 1.8 : 1.1);
+  const driftY = Math.cos(livePhase * 1.3 + SLOT_PHASE[slot]) * (isOffense ? 2.6 : 1.6);
+
+  let x = base.x + (isOffense ? wobbleX : wobbleX * 0.45) + driftX;
+  let y = base.y + (isOffense ? wobbleY : wobbleY * 0.45) + driftY;
 
   if (isActor && isOffense) {
     if (playKind === '2pt' || playKind === 'block' || playKind === 'foul') {
-      // Cut toward the rim
-      x = base.x > 50 ? Math.min(91, base.x + 7) : Math.max(9, base.x - 7);
-      y = 50 + (slot === 'PF' || slot === 'SG' ? -8 : slot === 'C' || slot === 'SF' ? 8 : 0);
+      x = base.x > 50 ? Math.min(89, base.x + 5) : Math.max(11, base.x - 5);
+      y = 50 + (slot === 'PF' || slot === 'SG' ? -7 : slot === 'C' || slot === 'SF' ? 7 : 0);
     } else if (playKind === '3pt') {
-      // Pop out on the arc
-      x = base.x > 50 ? 73 : 27;
+      x = base.x > 50 ? 69 : 31;
     }
   }
 
   return {
-    x: Math.max(7, Math.min(93, x)),
-    y: Math.max(12, Math.min(88, y)),
+    x: Math.max(6, Math.min(94, x)),
+    y: Math.max(13, Math.min(87, y)),
   };
 }
 
@@ -108,9 +135,10 @@ function renderPlayerDot(
   p: LivePlayerState,
   spot: Spot,
   color: string,
-  accent: string,
+  borderColor: string,
   isActor: boolean,
   quarter: number,
+  isAway: boolean,
 ) {
   const q4Hot = quarter >= 4 && p.player.trait === 'Q4Closer' && !p.startedGame;
   const outOfPos = p.slotPos !== p.player.pos;
@@ -121,8 +149,8 @@ function renderPlayerDot(
       style={{
         left: `${spot.x}%`,
         top: `${spot.y}%`,
-        transition: 'left 460ms cubic-bezier(0.22, 1, 0.36, 1), top 460ms cubic-bezier(0.22, 1, 0.36, 1)',
-        zIndex: isActor ? 20 : 10,
+        transition: 'left 320ms cubic-bezier(0.22, 1, 0.36, 1), top 320ms cubic-bezier(0.22, 1, 0.36, 1)',
+        zIndex: isActor ? 25 : isAway ? 12 : 14,
       }}
     >
       {q4Hot && (
@@ -136,7 +164,8 @@ function renderPlayerDot(
         }`}
         style={{
           backgroundColor: color,
-          borderColor: p.line.pf >= 4 ? '#ef4444' : q4Hot ? '#fbbf24' : accent,
+          borderColor: p.line.pf >= 4 ? '#ef4444' : q4Hot ? '#fbbf24' : borderColor,
+          boxShadow: isAway ? '0 0 0 1px rgba(255,255,255,0.45)' : '0 0 0 1px rgba(0,0,0,0.6)',
         }}
         title={`${p.player.name} (${p.player.pos} → ${p.slotPos})`}
       >
@@ -148,7 +177,7 @@ function renderPlayerDot(
           style={{ width: `${Math.round(p.stamina)}%` }}
         />
       </div>
-      <span className="text-[7px] font-mono text-zinc-200/85 bg-black/55 px-1 rounded leading-tight mt-0.5 max-w-[52px] truncate hidden sm:block">
+      <span className="text-[7px] font-mono text-zinc-100 bg-black/75 px-1 rounded leading-tight mt-0.5 whitespace-nowrap hidden sm:block">
         {p.player.name.split(' ').slice(-1)[0]}
       </span>
       {outOfPos && (
@@ -159,10 +188,26 @@ function renderPlayerDot(
 }
 
 export function LiveCourtView({ session, language }: LiveCourtViewProps) {
+  const [livePhase, setLivePhase] = useState(0);
   const homeOn = session.home.players.filter((p) => p.onCourt).slice(0, 5);
   const awayOn = session.away.players.filter((p) => p.onCourt).slice(0, 5);
   const lastEvent = session.events[session.events.length - 1];
   const homeHasBall = session.possessionSide === 'home';
+  const isDeadBall =
+    session.finished ||
+    session.lastPlayKind === 'idle' ||
+    session.lastPlayKind === 'end' ||
+    session.lastPlayKind === 'timeout';
+
+  useEffect(() => {
+    if (isDeadBall || typeof window === 'undefined') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const id = window.setInterval(() => {
+      setLivePhase((p) => p + 0.35);
+    }, 220);
+    return () => window.clearInterval(id);
+  }, [isDeadBall]);
+
   const activeQ4Closer = [...homeOn, ...awayOn].find(
     (p) => session.quarter >= 4 && p.player.trait === 'Q4Closer' && !p.startedGame,
   );
@@ -175,19 +220,45 @@ export function LiveCourtView({ session, language }: LiveCourtViewProps) {
 
   const homePositions = new Map<string, Spot>();
   for (const p of homeOn) {
-    const base = homeHasBall ? HOME_OFF_SPOTS[p.slotPos] : HOME_DEF_SPOTS[p.slotPos];
+    const base = isDeadBall
+      ? HOME_TIPOFF_SPOTS[p.slotPos]
+      : homeHasBall
+      ? HOME_OFF_SPOTS[p.slotPos]
+      : HOME_DEF_SPOTS[p.slotPos];
     homePositions.set(
       p.player.id,
-      getAnimatedSpot(base, p.slotPos, session.quarterPossIndex, homeHasBall, session.lastActorId === p.player.id, session.lastPlayKind),
+      getAnimatedSpot(
+        base,
+        p.slotPos,
+        session.quarterPossIndex,
+        homeHasBall,
+        session.lastActorId === p.player.id,
+        session.lastPlayKind,
+        livePhase,
+        isDeadBall,
+      ),
     );
   }
 
   const awayPositions = new Map<string, Spot>();
   for (const p of awayOn) {
-    const base = homeHasBall ? AWAY_DEF_SPOTS[p.slotPos] : AWAY_OFF_SPOTS[p.slotPos];
+    const base = isDeadBall
+      ? AWAY_TIPOFF_SPOTS[p.slotPos]
+      : homeHasBall
+      ? AWAY_DEF_SPOTS[p.slotPos]
+      : AWAY_OFF_SPOTS[p.slotPos];
     awayPositions.set(
       p.player.id,
-      getAnimatedSpot(base, p.slotPos, session.quarterPossIndex, !homeHasBall, session.lastActorId === p.player.id, session.lastPlayKind),
+      getAnimatedSpot(
+        base,
+        p.slotPos,
+        session.quarterPossIndex,
+        !homeHasBall,
+        session.lastActorId === p.player.id,
+        session.lastPlayKind,
+        livePhase,
+        isDeadBall,
+      ),
     );
   }
 
@@ -232,21 +303,23 @@ export function LiveCourtView({ session, language }: LiveCourtViewProps) {
         {homeOn.map((p) =>
           renderPlayerDot(
             p,
-            homePositions.get(p.player.id) ?? HOME_DEF_SPOTS.PG,
+            homePositions.get(p.player.id) ?? HOME_TIPOFF_SPOTS.PG,
             session.home.team.color,
             session.home.team.accent,
             session.lastActorId === p.player.id,
             session.quarter,
+            false,
           ),
         )}
         {awayOn.map((p) =>
           renderPlayerDot(
             p,
-            awayPositions.get(p.player.id) ?? AWAY_DEF_SPOTS.PG,
+            awayPositions.get(p.player.id) ?? AWAY_TIPOFF_SPOTS.PG,
             session.away.team.color,
-            session.away.team.accent,
+            '#f8fafc',
             session.lastActorId === p.player.id,
             session.quarter,
+            true,
           ),
         )}
 

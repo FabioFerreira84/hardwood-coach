@@ -457,8 +457,8 @@ export function LiveMatchModal({
                 {session.events.length === 0 ? (
                   <div className="text-xs text-zinc-500 text-center py-8">
                     {language === 'pt-BR'
-                      ? 'Clique em "Próximo Quarto" para começar a bola ao alto.'
-                      : 'Click "Next Quarter" to tip off.'}
+                      ? 'Clique em "Ao Vivo" para acompanhar ou "Próximo Quarto" para avançar.'
+                      : 'Click "Watch Live" to stream or "Next Quarter" to advance.'}
                   </div>
                 ) : (
                   [...session.events].reverse().slice(0, 60).map((ev, i) => (
