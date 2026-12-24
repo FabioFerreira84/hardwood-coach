@@ -71,9 +71,34 @@ body,
   animation: court-actor-pulse 750ms ease-out infinite;
 }
 
+@keyframes court-net-swish {
+  0% { transform: scale(1, 1); stroke-opacity: 0.9; }
+  35% { transform: scale(1.25, 0.82); stroke-opacity: 1; }
+  70% { transform: scale(0.92, 1.12); stroke-opacity: 0.95; }
+  100% { transform: scale(1, 1); stroke-opacity: 0.6; }
+}
+
+.court-net-swish {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: court-net-swish 520ms ease-out;
+}
+
+@keyframes court-score-pop {
+  0% { transform: translate(-50%, 0) scale(0.7); opacity: 0; }
+  20% { transform: translate(-50%, -10px) scale(1.15); opacity: 1; }
+  100% { transform: translate(-50%, -28px) scale(1); opacity: 0; }
+}
+
+.court-score-pop {
+  animation: court-score-pop 850ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .court-ring-pop,
-  .court-actor-pulse {
+  .court-actor-pulse,
+  .court-net-swish,
+  .court-score-pop {
     animation: none !important;
   }
   .court-smooth {

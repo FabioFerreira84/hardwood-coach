@@ -120,7 +120,7 @@ function getBallSpot(
 
   const isHomeTeamEvent = lastEvent.teamId === session.home.team.id;
   if (isScore) {
-    return { x: isHomeTeamEvent ? 93.5 : 6.5, y: 50 };
+    return { x: isHomeTeamEvent ? 94.8 : 5.2, y: 50 };
   }
 
   if (session.lastActorId) {
@@ -263,6 +263,20 @@ export function LiveCourtView({ session, language }: LiveCourtViewProps) {
   }
 
   const ball = getBallSpot(session, homePositions, awayPositions);
+  const lastIsHomeEvent = lastEvent?.teamId === session.home.team.id;
+  const hoopX = lastIsHomeEvent ? 94.8 : 5.2;
+  const shooterSpot =
+    isScore && session.lastActorId
+      ? homePositions.get(session.lastActorId) ?? awayPositions.get(session.lastActorId)
+      : undefined;
+  const scoreLabel =
+    lastEvent?.type === '3PT_MAKE' || lastEvent?.type === 'BUZZER'
+      ? '+3'
+      : lastEvent?.type === '2PT_MAKE'
+      ? '+2'
+      : lastEvent?.type === 'FT_MAKE'
+      ? 'LL'
+      : null;
 
   // Momentum bar (-4..4 per side -> visual shift)
   const momDelta = Math.max(-100, Math.min(100, ((session.home.momentum - session.away.momentum) / 8) * 100));
@@ -289,14 +303,51 @@ export function LiveCourtView({ session, language }: LiveCourtViewProps) {
           <rect x="2" y="2" width="96" height="42" fill="none" stroke="rgba(245,158,11,0.38)" strokeWidth="0.5" />
           <line x1="50" y1="2" x2="50" y2="44" stroke="rgba(245,158,11,0.32)" strokeWidth="0.45" />
           <circle cx="50" cy="23" r="6" fill="none" stroke="rgba(245,158,11,0.32)" strokeWidth="0.45" />
-          {/* Left paint & 3pt */}
+          {/* Left paint, 3pt, backboard, rim & net */}
           <rect x="2" y="15" width="14" height="16" fill="rgba(217,119,6,0.12)" stroke="rgba(245,158,11,0.4)" strokeWidth="0.45" />
           <path d="M 2 7 L 10 7 A 18 16 0 0 1 10 39 L 2 39" fill="none" stroke="rgba(245,158,11,0.42)" strokeWidth="0.45" />
-          <circle cx="5.2" cy="23" r="1.1" fill="none" stroke="#f59e0b" strokeWidth="0.55" />
-          {/* Right paint & 3pt */}
+          <line x1="3.4" y1="20.2" x2="3.4" y2="25.8" stroke="#e2e8f0" strokeWidth="0.55" />
+          <circle
+            key={`lnet-${isScore && !lastIsHomeEvent ? session.events.length : 'idle'}`}
+            cx="5.2"
+            cy="23"
+            r="1.9"
+            fill={isScore && !lastIsHomeEvent ? 'rgba(251,191,36,0.28)' : 'none'}
+            stroke={isScore && !lastIsHomeEvent ? '#fef08a' : 'rgba(248,250,252,0.45)'}
+            strokeWidth="0.32"
+            strokeDasharray="0.7 0.5"
+            className={isScore && !lastIsHomeEvent ? 'court-net-swish' : ''}
+          />
+          <circle cx="5.2" cy="23" r="1.15" fill="none" stroke="#f59e0b" strokeWidth="0.55" />
+
+          {/* Right paint, 3pt, backboard, rim & net */}
           <rect x="84" y="15" width="14" height="16" fill="rgba(217,119,6,0.12)" stroke="rgba(245,158,11,0.4)" strokeWidth="0.45" />
           <path d="M 98 7 L 90 7 A 18 16 0 0 0 90 39 L 98 39" fill="none" stroke="rgba(245,158,11,0.42)" strokeWidth="0.45" />
-          <circle cx="94.8" cy="23" r="1.1" fill="none" stroke="#f59e0b" strokeWidth="0.55" />
+          <line x1="96.6" y1="20.2" x2="96.6" y2="25.8" stroke="#e2e8f0" strokeWidth="0.55" />
+          <circle
+            key={`rnet-${isScore && lastIsHomeEvent ? session.events.length : 'idle'}`}
+            cx="94.8"
+            cy="23"
+            r="1.9"
+            fill={isScore && lastIsHomeEvent ? 'rgba(251,191,36,0.28)' : 'none'}
+            stroke={isScore && lastIsHomeEvent ? '#fef08a' : 'rgba(248,250,252,0.45)'}
+            strokeWidth="0.32"
+            strokeDasharray="0.7 0.5"
+            className={isScore && lastIsHomeEvent ? 'court-net-swish' : ''}
+          />
+          <circle cx="94.8" cy="23" r="1.15" fill="none" stroke="#f59e0b" strokeWidth="0.55" />
+
+          {/* Shot arc trail from shooter to rim when a basket drops */}
+          {isScore && shooterSpot && lastEvent?.type !== 'FT_MAKE' && (
+            <path
+              key={`arc-${session.events.length}`}
+              d={`M ${shooterSpot.x} ${(shooterSpot.y / 100) * 46} Q ${(shooterSpot.x + hoopX) / 2} ${Math.max(4, Math.min((shooterSpot.y / 100) * 46, 23) - 9)} ${hoopX} 23`}
+              fill="none"
+              stroke="rgba(251, 191, 36, 0.72)"
+              strokeWidth="0.45"
+              strokeDasharray="1.4 1.0"
+            />
+          )}
         </svg>
 
         {/* Home & Away Players (animated by real slot position) */}
@@ -329,16 +380,28 @@ export function LiveCourtView({ session, language }: LiveCourtViewProps) {
           style={{
             left: `${ball.x}%`,
             top: `${ball.y}%`,
-            transition: 'left 380ms cubic-bezier(0.22, 1, 0.36, 1), top 380ms cubic-bezier(0.22, 1, 0.36, 1)',
+            transition: 'left 340ms cubic-bezier(0.22, 1, 0.36, 1), top 340ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
           {isScore && (
-            <div
-              key={`${session.events.length}-ring`}
-              className="absolute left-1/2 top-1/2 w-6 h-6 rounded-full border-2 border-amber-400 court-ring-pop"
-            />
+            <>
+              <div
+                key={`${session.events.length}-ring`}
+                className="absolute left-1/2 top-1/2 w-7 h-7 rounded-full border-2 border-amber-300 court-ring-pop"
+              />
+              {scoreLabel && (
+                <div
+                  key={`${session.events.length}-pts`}
+                  className="absolute left-1/2 -top-3 px-1.5 py-0.5 rounded bg-amber-400 text-black font-mono text-[10px] font-extrabold shadow court-score-pop whitespace-nowrap"
+                >
+                  {scoreLabel}
+                </div>
+              )}
+            </>
           )}
-          <div className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full bg-orange-500 border border-amber-200 shadow-[0_0_8px_rgba(245,158,11,0.85)]" />
+          <div className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-orange-500 border-2 border-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.95)] flex items-center justify-center">
+            <div className="w-full h-[1px] bg-orange-950/70" />
+          </div>
         </div>
 
         {/* Q4 Closer active banner */}
