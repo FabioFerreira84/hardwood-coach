@@ -12,6 +12,7 @@ import {
   upgradeFacility,
 } from '../../engine/leagueEngine';
 import { formatMoney } from '../../engine/playerUtils';
+import { trackFirstAction } from '../../engine/telemetry';
 import { playFanfare } from '../../utils/sound';
 import { TeamLogo } from '../TeamLogo';
 
@@ -78,20 +79,29 @@ export function ArenaTab({
                 {tr.actions.playLive}
               </button>
               <button
-                onClick={() => onMutate((draft) => { simulateCurrentRound(draft, () => Math.random()); })}
+                onClick={() => {
+                  trackFirstAction('sim_round');
+                  onMutate((draft) => { simulateCurrentRound(draft, () => Math.random()); });
+                }}
                 className="px-4 py-2.5 rounded-xl bg-[#1a2230] hover:bg-[#232d40] text-zinc-100 border border-[#2d384d] font-semibold text-sm"
               >
                 {tr.actions.simGame}
               </button>
               <button
-                onClick={() => onMutate((draft) => { simulateMultipleRounds(draft, () => Math.random(), 5); })}
+                onClick={() => {
+                  trackFirstAction('sim_round');
+                  onMutate((draft) => { simulateMultipleRounds(draft, () => Math.random(), 5); });
+                }}
                 className="px-4 py-2.5 rounded-xl bg-[#151a24] hover:bg-[#1f2634] text-zinc-200 border border-[#232a38] font-semibold text-sm flex items-center gap-1.5"
               >
                 <FastForward className="w-4 h-4 text-amber-400" />
                 {tr.actions.simWeek}
               </button>
               <button
-                onClick={() => onMutate((draft) => { simulateMultipleRounds(draft, () => Math.random(), 35); })}
+                onClick={() => {
+                  trackFirstAction('sim_round');
+                  onMutate((draft) => { simulateMultipleRounds(draft, () => Math.random(), 35); });
+                }}
                 className="px-4 py-2.5 rounded-xl bg-[#151a24] hover:bg-[#1f2634] text-zinc-300 border border-[#232a38] font-semibold text-sm"
               >
                 {tr.actions.simToPlayoffs}

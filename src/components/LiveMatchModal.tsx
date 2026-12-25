@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FastForward, Flame, Pause, Play, RefreshCw, Shield, X } from 'lucide-react';
 import type { BoxScore, DefensiveScheme, Language, OffensiveFocus } from '../types/game';
 import { t } from '../i18n';
@@ -15,6 +15,7 @@ import {
   type LiveMatchSession,
 } from '../engine/matchEngine';
 import { formatClock } from '../engine/playerUtils';
+import { trackEvent } from '../engine/telemetry';
 import { playBuzzer, playCrowdPop, playSqueak, playSwish, playWhistle } from '../utils/sound';
 import { TeamLogo } from './TeamLogo';
 import { LiveCourtView } from './LiveCourtView';
@@ -42,6 +43,8 @@ export function LiveMatchModal({
   const [timeoutOpen, setTimeoutOpen] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState<1 | 2 | 4>(2);
+  const hitClutchRef = useRef(false);
+  const clutchReportedRef = useRef(false);
   const forceUpdate = () => {
     if (session.finished) clearLiveMatch();
     else saveLiveMatch(session);
@@ -53,6 +56,18 @@ export function LiveMatchModal({
     session.quarter >= 4 &&
     session.clockSec <= 120 &&
     Math.abs(session.home.score - session.away.score) <= 8;
+
+  useEffect(() => {
+    if (isClutchLive) hitClutchRef.current = true;
+    if (session.finished && hitClutchRef.current && !clutchReportedRef.current) {
+      clutchReportedRef.current = true;
+      trackEvent('clutch_finish', {
+        homeScore: session.home.score,
+        awayScore: session.away.score,
+        quarter: session.quarter,
+      });
+    }
+  });
 
   useEffect(() => {
     if (!isPlaying || session.finished) return;

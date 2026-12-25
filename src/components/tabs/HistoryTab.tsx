@@ -8,6 +8,7 @@ import {
   validateRosterDataPack,
 } from '../../engine/dataPack';
 import { startGmContract } from '../../engine/records';
+import { trackEvent } from '../../engine/telemetry';
 import { TeamLogo } from '../TeamLogo';
 
 interface HistoryTabProps {
@@ -145,6 +146,7 @@ export function HistoryTab({ league, language, onReplaceLeague, onToast }: Histo
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => {
+                trackEvent('gm_contract_start', { target: 'finals', season: league.season });
                 onReplaceLeague({
                   ...league,
                   gmContract: startGmContract(league.season, 'finals', 5),
@@ -161,6 +163,7 @@ export function HistoryTab({ league, language, onReplaceLeague, onToast }: Histo
             </button>
             <button
               onClick={() => {
+                trackEvent('gm_contract_start', { target: 'champion', season: league.season });
                 onReplaceLeague({
                   ...league,
                   gmContract: startGmContract(league.season, 'champion', 5),

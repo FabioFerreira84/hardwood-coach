@@ -18,6 +18,7 @@ import { createNewLeague } from './engine/generator';
 import { loadLeague, migrateLeagueSave, saveLeague, simulateCurrentRound } from './engine/leagueEngine';
 import { calcTeamPayroll, formatMoney, getTeamRoster } from './engine/playerUtils';
 import { clearLiveMatch, createLiveMatch, loadLiveMatch, type LiveMatchSession } from './engine/matchEngine';
+import { installErrorTelemetry, trackEvent, trackFirstAction } from './engine/telemetry';
 import { TeamLogo } from './components/TeamLogo';
 import { BoxScoreModal } from './components/BoxScoreModal';
 import { LiveMatchModal } from './components/LiveMatchModal';
@@ -43,8 +44,52 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const prevSnapshotRef = useRef<{
+    userTeamId: string;
+    season: number;
+    phase: LeagueState['phase'];
+    contractStatus?: 'active' | 'won' | 'failed';
+  } | null>(null);
   const lang: Language = league?.language ?? langChoice;
   const tr = t(lang);
+
+  useEffect(() => {
+    const uninstall = installErrorTelemetry();
+    trackEvent('session_start', { hasSave: Boolean(league) });
+    return uninstall;
+  }, []);
+
+  useEffect(() => {
+    if (!league) {
+      prevSnapshotRef.current = null;
+      return;
+    }
+    const prev = prevSnapshotRef.current;
+    const contractStatus = league.gmContract?.status;
+    if (prev && prev.userTeamId === league.userTeamId && prev.season === league.season) {
+      if (prev.phase === 'REGULAR' && league.phase === 'PLAYOFFS') {
+        trackEvent('milestone', { milestone: 'playoffs_reached', season: league.season });
+      } else if (prev.phase === 'PLAYOFFS' && league.phase === 'LOTTERY') {
+        trackEvent('milestone', { milestone: 'season_end', season: league.season });
+      }
+      if (
+        prev.contractStatus === 'active' &&
+        (contractStatus === 'won' || contractStatus === 'failed') &&
+        league.gmContract
+      ) {
+        trackEvent('gm_contract_end', {
+          status: contractStatus,
+          target: league.gmContract.target,
+        });
+      }
+    }
+    prevSnapshotRef.current = {
+      userTeamId: league.userTeamId,
+      season: league.season,
+      phase: league.phase,
+      contractStatus,
+    };
+  }, [league]);
 
   useEffect(() => {
     if (league) saveLeague(league);
@@ -156,6 +201,7 @@ export default function App() {
 
   const handlePlayLive = () => {
     if (!league || !nextGame) return;
+    trackFirstAction('live_match');
     const home = league.teams.find((tm) => tm.id === nextGame.homeTeamId)!;
     const away = league.teams.find((tm) => tm.id === nextGame.awayTeamId)!;
     setLiveSession(
