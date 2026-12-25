@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Trophy } from 'lucide-react';
+import { Target, Trophy } from 'lucide-react';
 import type { Language, LeagueState } from '../../types/game';
 import { t } from '../../i18n';
 import {
@@ -7,6 +7,7 @@ import {
   exportRosterDataPack,
   validateRosterDataPack,
 } from '../../engine/dataPack';
+import { startGmContract } from '../../engine/records';
 import { TeamLogo } from '../TeamLogo';
 
 interface HistoryTabProps {
@@ -82,6 +83,151 @@ export function HistoryTab({ league, language, onReplaceLeague, onToast }: Histo
               e.target.value = '';
             }}
           />
+        </div>
+      </div>
+
+      <div className="led-panel rounded-2xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-lg font-bold text-amber-400 flex items-center gap-2">
+              <Target className="w-4 h-4" />
+              {language === 'pt-BR' ? 'Contrato de Reconstrução (5 Anos)' : 'GM Rebuild Contract (5-Year Goal)'}
+            </h3>
+            <div className="text-[11px] text-zinc-400">
+              {language === 'pt-BR'
+                ? 'Meta da diretoria para o seu ciclo de 5 temporadas.'
+                : 'Owner mandate for your 5-season tenure.'}
+            </div>
+          </div>
+          {league.gmContract && (
+            <span
+              className={`px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase border ${
+                league.gmContract.status === 'won'
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                  : league.gmContract.status === 'failed'
+                  ? 'bg-red-500/15 border-red-500/40 text-red-300'
+                  : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+              }`}
+            >
+              {league.gmContract.status === 'won'
+                ? language === 'pt-BR' ? 'Meta Cumprida' : 'Goal Achieved'
+                : league.gmContract.status === 'failed'
+                ? language === 'pt-BR' ? 'Contrato Expirado' : 'Contract Failed'
+                : language === 'pt-BR' ? 'Ativo' : 'Active'}
+            </span>
+          )}
+        </div>
+
+        {league.gmContract && (
+          <div className="bg-[#10141c] border border-[#232a38] rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
+            <div>
+              <span className="text-zinc-500">{language === 'pt-BR' ? 'OBJETIVO:' : 'TARGET:'} </span>
+              <span className="text-white font-bold uppercase">
+                {league.gmContract.target === 'champion'
+                  ? language === 'pt-BR' ? 'Campeão da Liga' : 'Championship'
+                  : language === 'pt-BR' ? 'Chegar às Finais' : 'Reach the Finals'}
+              </span>
+            </div>
+            <div>
+              <span className="text-zinc-500">{language === 'pt-BR' ? 'JANELA:' : 'WINDOW:'} </span>
+              <span className="text-amber-300 font-bold">
+                S{league.gmContract.startSeason}–S{league.gmContract.startSeason + league.gmContract.durationYears - 1}
+              </span>
+              <span className="ml-2 text-zinc-400">
+                ({Math.max(0, league.gmContract.startSeason + league.gmContract.durationYears - league.season)}{' '}
+                {language === 'pt-BR' ? 'temp. rest.' : 'yrs left'})
+              </span>
+            </div>
+          </div>
+        )}
+
+        {(!league.gmContract || league.gmContract.status !== 'active') && (
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => {
+                onReplaceLeague({
+                  ...league,
+                  gmContract: startGmContract(league.season, 'finals', 5),
+                });
+                onToast(
+                  language === 'pt-BR'
+                    ? 'Contrato de 5 anos iniciado: Chegar às Finais!'
+                    : '5-year contract started: Reach the Finals!',
+                );
+              }}
+              className="px-3 py-1.5 rounded-lg bg-[#1a2230] hover:bg-[#232e42] border border-[#2d384d] text-xs font-semibold text-zinc-100"
+            >
+              {language === 'pt-BR' ? 'Aceitar Meta: Finais (5 Anos)' : 'Start Goal: Finals (5 Yrs)'}
+            </button>
+            <button
+              onClick={() => {
+                onReplaceLeague({
+                  ...league,
+                  gmContract: startGmContract(league.season, 'champion', 5),
+                });
+                onToast(
+                  language === 'pt-BR'
+                    ? 'Contrato de 5 anos iniciado: Ser Campeão!'
+                    : '5-year contract started: Win Championship!',
+                );
+              }}
+              className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-xs font-bold text-black"
+            >
+              {language === 'pt-BR' ? 'Aceitar Meta: Título (5 Anos)' : 'Start Goal: Champion (5 Yrs)'}
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="led-panel rounded-2xl p-4">
+        <h3 className="font-display text-lg font-bold text-amber-400 mb-3">
+          {language === 'pt-BR' ? 'Recordes All-Time' : 'All-Time Records'}
+        </h3>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs font-mono">
+          {[
+            {
+              label: language === 'pt-BR' ? 'PPG (Temporada)' : 'Season PPG',
+              value: league.allTimeRecords?.bestSeasonPpg?.value ?? '-',
+              sub: league.allTimeRecords?.bestSeasonPpg
+                ? `${league.allTimeRecords.bestSeasonPpg.name} (${league.allTimeRecords.bestSeasonPpg.teamAbbr} S${league.allTimeRecords.bestSeasonPpg.season})`
+                : '-',
+            },
+            {
+              label: language === 'pt-BR' ? 'RPG (Temporada)' : 'Season RPG',
+              value: league.allTimeRecords?.bestSeasonRpg?.value ?? '-',
+              sub: league.allTimeRecords?.bestSeasonRpg
+                ? `${league.allTimeRecords.bestSeasonRpg.name} (${league.allTimeRecords.bestSeasonRpg.teamAbbr} S${league.allTimeRecords.bestSeasonRpg.season})`
+                : '-',
+            },
+            {
+              label: language === 'pt-BR' ? 'APG (Temporada)' : 'Season APG',
+              value: league.allTimeRecords?.bestSeasonApg?.value ?? '-',
+              sub: league.allTimeRecords?.bestSeasonApg
+                ? `${league.allTimeRecords.bestSeasonApg.name} (${league.allTimeRecords.bestSeasonApg.teamAbbr} S${league.allTimeRecords.bestSeasonApg.season})`
+                : '-',
+            },
+            {
+              label: language === 'pt-BR' ? 'Títulos (Time)' : 'Most Titles',
+              value: league.allTimeRecords?.mostChampionshipsTeam?.count ?? '-',
+              sub: league.allTimeRecords?.mostChampionshipsTeam?.name ?? '-',
+            },
+            {
+              label: language === 'pt-BR' ? 'Mais MVPs' : 'Most MVPs',
+              value: league.allTimeRecords?.mostMvpsPlayer?.count ?? '-',
+              sub: league.allTimeRecords?.mostMvpsPlayer?.name ?? '-',
+            },
+            {
+              label: language === 'pt-BR' ? 'Mais FMVPs' : 'Most FMVPs',
+              value: league.allTimeRecords?.mostFmvpsPlayer?.count ?? '-',
+              sub: league.allTimeRecords?.mostFmvpsPlayer?.name ?? '-',
+            },
+          ].map((item) => (
+            <div key={item.label} className="bg-[#10141c] border border-[#232a38] rounded-xl p-2.5">
+              <div className="text-[10px] text-zinc-500">{item.label}</div>
+              <div className="text-lg font-bold text-amber-400 tabular-nums">{item.value}</div>
+              <div className="text-[10px] text-zinc-300 truncate">{item.sub}</div>
+            </div>
+          ))}
         </div>
       </div>
 

@@ -36,6 +36,12 @@ import {
   updateSingleGameRecords,
 } from './recordsEngine';
 import {
+  createEmptyAllTimeRecords,
+  evaluateGmContract,
+  startGmContract,
+  updateAllTimeRecords,
+} from './records';
+import {
   evaluateTrade,
   executeTrade,
   runAiDeadlineMoves,
@@ -46,6 +52,10 @@ export {
   pickAllLeagueTeams,
   updateCareerRecords,
   updateSingleGameRecords,
+  createEmptyAllTimeRecords,
+  evaluateGmContract,
+  startGmContract,
+  updateAllTimeRecords,
   evaluateTrade,
   executeTrade,
   runAiDeadlineMoves,
@@ -372,7 +382,7 @@ function advancePlayoffsBracket(state: LeagueState, rng: Rng) {
     const allLeague = pickAllLeagueTeams(state, pool);
     updateCareerRecords(state);
 
-    state.history.unshift({
+    const award = {
       season: state.season,
       championTeamId: championId,
       runnerUpTeamId: runnerUpId,
@@ -387,7 +397,17 @@ function advancePlayoffsBracket(state: LeagueState, rng: Rng) {
       scoringLeaderPpg: Math.round(((scorer?.seasonStats.pts ?? 0) / Math.max(1, scorer?.seasonStats.games ?? 1)) * 10) / 10,
       allLeagueFirst: allLeague.first,
       allLeagueSecond: allLeague.second,
-    });
+    };
+    state.history.unshift(award);
+    state.allTimeRecords = updateAllTimeRecords(state.allTimeRecords, award, state.players, state.teams);
+    if (state.gmContract) {
+      state.gmContract = evaluateGmContract(state.gmContract, {
+        season: state.season,
+        championTeamId: championId,
+        runnerUpTeamId: runnerUpId,
+        userTeamId: state.userTeamId,
+      });
+    }
 
     state.news.unshift({
       id: uid('n', rng),
@@ -810,6 +830,9 @@ const CURRENT_SAVE_VERSION = 2;
 export function migrateLeagueSave(parsed: LeagueState): LeagueState {
   if (!parsed.records) {
     parsed.records = emptyLeagueRecords();
+  }
+  if (!parsed.allTimeRecords) {
+    parsed.allTimeRecords = createEmptyAllTimeRecords();
   }
   if (!parsed.facilities) {
     parsed.facilities = { trainingCenter: 1, medicalLab: 1, arena: 1 };

@@ -258,6 +258,39 @@ export interface LeagueRecords {
   careerTripleDoubles: LeagueRecordEntry | null;
 }
 
+export interface SeasonStatRecord {
+  playerId: string;
+  name: string;
+  teamAbbr: string;
+  season: number;
+  value: number;
+}
+
+export interface CountRecord {
+  id: string;
+  name: string;
+  count: number;
+}
+
+export interface AllTimeRecords {
+  bestSeasonPpg: SeasonStatRecord | null;
+  bestSeasonRpg: SeasonStatRecord | null;
+  bestSeasonApg: SeasonStatRecord | null;
+  mostChampionshipsTeam: CountRecord | null;
+  mostMvpsPlayer: CountRecord | null;
+  mostFmvpsPlayer: CountRecord | null;
+  championshipsByTeam: Record<string, { name: string; count: number }>;
+  mvpsByPlayer: Record<string, { name: string; count: number }>;
+  fmvpsByPlayer: Record<string, { name: string; count: number }>;
+}
+
+export interface GmContract {
+  startSeason: number;
+  durationYears: number;
+  target: 'finals' | 'champion';
+  status: 'active' | 'won' | 'failed';
+}
+
 export interface RosterDataPack {
   format: 'hardwood-coach-datapack-v1';
   name: string;
@@ -331,6 +364,8 @@ export interface LeagueState {
   draftPickIndex: number;
   history: SeasonAward[];
   records: LeagueRecords;
+  allTimeRecords?: AllTimeRecords;
+  gmContract?: GmContract;
   lastBoxScore: BoxScore | null;
   news: { id: string; season: number; round: number; text: Record<Language, string> }[];
 }

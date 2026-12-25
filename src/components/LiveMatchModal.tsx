@@ -52,11 +52,12 @@ export function LiveMatchModal({
     !session.finished &&
     session.quarter >= 4 &&
     session.clockSec <= 120 &&
-    Math.abs(session.home.score - session.away.score) <= 6;
+    Math.abs(session.home.score - session.away.score) <= 8;
 
   useEffect(() => {
     if (!isPlaying || session.finished) return;
-    const delayMs = speed === 1 ? 650 : speed === 2 ? 320 : 140;
+    const baseDelayMs = speed === 1 ? 650 : speed === 2 ? 320 : 140;
+    const delayMs = isClutchLive ? Math.round(baseDelayMs * 1.45) : baseDelayMs;
     const timer = window.setInterval(() => {
       const prevEventsLen = session.events.length;
       const ended = stepLivePossession(() => Math.random(), session);
@@ -77,7 +78,7 @@ export function LiveMatchModal({
       forceUpdate();
     }, delayMs);
     return () => window.clearInterval(timer);
-  }, [isPlaying, speed, session, muted]);
+  }, [isPlaying, speed, session, muted, isClutchLive]);
 
   const userSide: 'home' | 'away' = session.home.team.id === userTeamId ? 'home' : 'away';
   const userState = userSide === 'home' ? session.home : session.away;
@@ -186,8 +187,9 @@ export function LiveMatchModal({
                   : `${tr.live.ot}${session.quarter - 4} ${formatClock(session.clockSec)}`}
               </div>
               {isClutchLive && (
-                <div className="text-[9px] font-mono font-extrabold text-red-400 tracking-wider mt-0.5">
-                  CLUTCH
+                <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/20 border border-red-400/70 text-[9px] font-mono font-extrabold text-red-300 tracking-widest uppercase shadow-[0_0_12px_rgba(248,113,113,0.55)] animate-pulse">
+                  <Flame className="w-2.5 h-2.5 text-red-300" />
+                  CLUTCH TIME
                 </div>
               )}
               <div className="text-[10px] font-mono text-zinc-500 mt-0.5 tabular-nums">
