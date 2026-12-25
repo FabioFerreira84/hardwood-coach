@@ -22,6 +22,7 @@ import {
   getTeamRoster,
 } from './playerUtils';
 import {
+  computeScoutedRanges,
   generateDraftClass,
   generatePlayer,
   generateSchedule,
@@ -86,6 +87,7 @@ export function getFacilityUpgradeCost(currentLevel: number): number {
 export function upgradeFacility(
   state: LeagueState,
   key: 'trainingCenter' | 'medicalLab' | 'arena' | 'scouting',
+  rng: Rng = Math.random,
 ): { ok: boolean; reason?: 'max' | 'funds' } {
   if (!state.facilities) {
     state.facilities = { trainingCenter: 1, medicalLab: 1, arena: 1 };
@@ -98,8 +100,14 @@ export function upgradeFacility(
   if (state.budget < cost) return { ok: false, reason: 'funds' };
 
   state.budget = Math.round((state.budget - cost) * 10) / 10;
-  if (key === 'scouting') state.scoutingLevel = current + 1;
-  else state.facilities[key] = current + 1;
+  if (key === 'scouting') {
+    state.scoutingLevel = current + 1;
+    for (const pr of state.draftClass ?? []) {
+      Object.assign(pr, computeScoutedRanges(pr.ovr, pr.potential, state.scoutingLevel, rng));
+    }
+  } else {
+    state.facilities[key] = current + 1;
+  }
   return { ok: true };
 }
 
@@ -153,7 +161,7 @@ function recoverLeagueFatigue(state: LeagueState, playedIds: Set<string>, rng?: 
   }
 }
 
-export function applyRegularGameResult(state: LeagueState, gameId: string, box: BoxScore, rng?: Rng) {
+export function applyRegularGameResult(state: LeagueState, gameId: string, box: BoxScore) {
   const game = state.schedule.find((g) => g.id === gameId);
   if (!game || game.played) return;
   game.played = true;
@@ -184,17 +192,14 @@ export function applyRegularGameResult(state: LeagueState, gameId: string, box: 
     home.record.streak = home.record.streak < 0 ? home.record.streak - 1 : -1;
   }
 
-  const playedIds = new Set<string>();
   const playerMap = new Map(state.players.map((p) => [p.id, p]));
   for (const line of [...box.home.players, ...box.away.players]) {
     if (line.minutes <= 0) continue;
     const p = playerMap.get(line.playerId);
     if (p) {
       applyBoxToSeasonStats(p, line);
-      playedIds.add(p.id);
     }
   }
-  recoverLeagueFatigue(state, playedIds, rng);
   updateSingleGameRecords(state, box);
 
   const userWon =
@@ -253,23 +258,33 @@ export function maybeAdvanceRegularPhase(state: LeagueState, rng: Rng) {
 export function simulateCurrentRound(state: LeagueState, rng: Rng, userLiveBox?: BoxScore): LeagueState {
   if (state.phase !== 'REGULAR') return state;
   const roundGames = state.schedule.filter((g) => g.round === state.round && !g.played);
+  const roundPlayedIds = new Set<string>();
   for (const game of roundGames) {
     const isUserGame = game.homeTeamId === state.userTeamId || game.awayTeamId === state.userTeamId;
+    let box: BoxScore;
     if (isUserGame && userLiveBox) {
-      applyRegularGameResult(state, game.id, userLiveBox, rng);
+      box = userLiveBox;
     } else {
       const home = state.teams.find((t) => t.id === game.homeTeamId)!;
       const away = state.teams.find((t) => t.id === game.awayTeamId)!;
-      const box = simulateMatch(
+      const homeArenaLevel = home.id === state.userTeamId ? (state.facilities?.arena ?? 1) : 1;
+      box = simulateMatch(
         rng,
         game.id,
         home,
         getTeamRoster(state.players, home.id),
         away,
         getTeamRoster(state.players, away.id),
+        homeArenaLevel,
       );
-      applyRegularGameResult(state, game.id, box, rng);
     }
+    applyRegularGameResult(state, game.id, box);
+    for (const line of [...box.home.players, ...box.away.players]) {
+      if (line.minutes > 0) roundPlayedIds.add(line.playerId);
+    }
+  }
+  if (roundGames.length > 0) {
+    recoverLeagueFatigue(state, roundPlayedIds, rng);
   }
   state.round += 1;
   // Living league: AI teams make strategic deadline moves on key rounds
@@ -400,6 +415,7 @@ export function simulatePlayoffGame(state: LeagueState, rng: Rng, seriesId: stri
   const home = state.teams.find((t) => t.id === homeId)!;
   const away = state.teams.find((t) => t.id === awayId)!;
 
+  const homeArenaLevel = home.id === state.userTeamId ? (state.facilities?.arena ?? 1) : 1;
   const box = simulateMatch(
     rng,
     `${series.id}_g${gameNum}`,
@@ -407,6 +423,7 @@ export function simulatePlayoffGame(state: LeagueState, rng: Rng, seriesId: stri
     getTeamRoster(state.players, home.id),
     away,
     getTeamRoster(state.players, away.id),
+    homeArenaLevel,
   );
   series.games.push(box);
 
@@ -800,6 +817,20 @@ export function migrateLeagueSave(parsed: LeagueState): LeagueState {
   if (typeof parsed.budget !== 'number') {
     parsed.budget = 18;
   }
+  if (typeof parsed.scoutingLevel !== 'number') {
+    parsed.scoutingLevel = 1;
+  }
+  if (typeof parsed.draftPickIndex !== 'number') {
+    parsed.draftPickIndex = 0;
+  }
+  if (!Array.isArray(parsed.schedule)) parsed.schedule = [];
+  if (!Array.isArray(parsed.picks)) parsed.picks = [];
+  if (!Array.isArray(parsed.playoffs)) parsed.playoffs = [];
+  if (!Array.isArray(parsed.draftClass)) parsed.draftClass = [];
+  if (!Array.isArray(parsed.draftOrder)) parsed.draftOrder = [];
+  if (!Array.isArray(parsed.history)) parsed.history = [];
+  if (!Array.isArray(parsed.news)) parsed.news = [];
+  if (parsed.lastBoxScore === undefined) parsed.lastBoxScore = null;
   for (const p of parsed.players) {
     if (typeof p.targetMinutes !== 'number') p.targetMinutes = p.ovr >= 80 ? 32 : 18;
     if (typeof p.fatigue !== 'number') p.fatigue = 0;

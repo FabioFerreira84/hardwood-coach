@@ -114,14 +114,37 @@ export function evaluateTrade(state: LeagueState, pkg: TradePackage): TradeEvalu
 
   const fromTeam = state.teams.find((t) => t.id === pkg.fromTeamId);
   const toTeam = state.teams.find((t) => t.id === pkg.toTeamId);
-  if (!fromTeam || !toTeam) {
+  if (!fromTeam || !toTeam || pkg.fromTeamId === pkg.toTeamId) {
     return { accepted: false, capValid: false, valueDelta: 0, reasonKey: 'rejectedEmpty' };
   }
 
-  const fromPlayers = pkg.fromPlayerIds.map((id) => state.players.find((p) => p.id === id)!).filter(Boolean);
-  const toPlayers = pkg.toPlayerIds.map((id) => state.players.find((p) => p.id === id)!).filter(Boolean);
-  const fromPicks = pkg.fromPickIds.map((id) => state.picks.find((p) => p.id === id)!).filter(Boolean);
-  const toPicks = pkg.toPickIds.map((id) => state.picks.find((p) => p.id === id)!).filter(Boolean);
+  // Reject duplicate player/pick IDs
+  const hasDuplicates =
+    new Set(pkg.fromPlayerIds).size !== pkg.fromPlayerIds.length ||
+    new Set(pkg.toPlayerIds).size !== pkg.toPlayerIds.length ||
+    new Set(pkg.fromPickIds).size !== pkg.fromPickIds.length ||
+    new Set(pkg.toPickIds).size !== pkg.toPickIds.length;
+  if (hasDuplicates) {
+    return { accepted: false, capValid: false, valueDelta: 0, reasonKey: 'rejectedEmpty' };
+  }
+
+  const rawFromPlayers = pkg.fromPlayerIds.map((id) => state.players.find((p) => p.id === id && p.teamId === pkg.fromTeamId));
+  const rawToPlayers = pkg.toPlayerIds.map((id) => state.players.find((p) => p.id === id && p.teamId === pkg.toTeamId));
+  const rawFromPicks = pkg.fromPickIds.map((id) => state.picks.find((pk) => pk.id === id && pk.ownerTeamId === pkg.fromTeamId));
+  const rawToPicks = pkg.toPickIds.map((id) => state.picks.find((pk) => pk.id === id && pk.ownerTeamId === pkg.toTeamId));
+  if (
+    rawFromPlayers.some((p) => !p) ||
+    rawToPlayers.some((p) => !p) ||
+    rawFromPicks.some((pk) => !pk) ||
+    rawToPicks.some((pk) => !pk)
+  ) {
+    return { accepted: false, capValid: false, valueDelta: 0, reasonKey: 'rejectedEmpty' };
+  }
+
+  const fromPlayers = rawFromPlayers.filter((p): p is Player => Boolean(p));
+  const toPlayers = rawToPlayers.filter((p): p is Player => Boolean(p));
+  const fromPicks = rawFromPicks.filter((pk): pk is NonNullable<typeof pk> => Boolean(pk));
+  const toPicks = rawToPicks.filter((pk): pk is NonNullable<typeof pk> => Boolean(pk));
 
   // 2. No-Trade Clause check
   if ([...fromPlayers, ...toPlayers].some((p) => p.noTradeClause)) {

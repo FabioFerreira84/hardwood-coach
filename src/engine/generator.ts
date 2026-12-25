@@ -180,6 +180,23 @@ export function generateTeamRoster(rng: Rng, team: Team, usedNames: Set<string>)
   return players;
 }
 
+export function computeScoutedRanges(
+  ovr: number,
+  potential: number,
+  scoutingLevel: number,
+  rng: Rng,
+): Pick<DraftProspect, 'scoutedOvrMin' | 'scoutedOvrMax' | 'scoutedPotMin' | 'scoutedPotMax'> {
+  // Fog of war based on scoutingLevel (1..5)
+  const fog = Math.max(1, 7 - scoutingLevel); // L1: ±6, L5: ±2
+  const err1 = randInt(rng, -fog, fog);
+  const err2 = randInt(rng, -fog, fog);
+  const scoutedOvrMin = clamp(ovr + Math.min(err1, 0) - Math.floor(fog / 2), 45, 95);
+  const scoutedOvrMax = clamp(ovr + Math.max(err1, 0) + Math.floor(fog / 2), scoutedOvrMin, 99);
+  const scoutedPotMin = clamp(potential + Math.min(err2, 0) - fog, 55, 96);
+  const scoutedPotMax = clamp(potential + Math.max(err2, 0) + fog, scoutedPotMin, 99);
+  return { scoutedOvrMin, scoutedOvrMax, scoutedPotMin, scoutedPotMax };
+}
+
 export function generateDraftClass(
   rng: Rng,
   scoutingLevel: number,
@@ -212,21 +229,11 @@ export function generateDraftClass(
     p.contractYears = 3;
     p.salary = Math.round(clamp(4.8 - i * 0.11, 1.4, 5.2) * 10) / 10;
 
-    // Fog of war based on scoutingLevel (1..5)
-    const fog = Math.max(1, 7 - scoutingLevel); // L1: ±6, L5: ±2
-    const err1 = randInt(rng, -fog, fog);
-    const err2 = randInt(rng, -fog, fog);
-    const scoutedOvrMin = clamp(p.ovr + Math.min(err1, 0) - Math.floor(fog / 2), 45, 95);
-    const scoutedOvrMax = clamp(p.ovr + Math.max(err1, 0) + Math.floor(fog / 2), scoutedOvrMin, 99);
-    const scoutedPotMin = clamp(p.potential + Math.min(err2, 0) - fog, 55, 96);
-    const scoutedPotMax = clamp(p.potential + Math.max(err2, 0) + fog, scoutedPotMin, 99);
+    const scouted = computeScoutedRanges(p.ovr, p.potential, scoutingLevel, rng);
 
     prospects.push({
       ...p,
-      scoutedOvrMin,
-      scoutedOvrMax,
-      scoutedPotMin,
-      scoutedPotMax,
+      ...scouted,
       projectedRank: i + 1,
       draftedByTeamId: null,
     });

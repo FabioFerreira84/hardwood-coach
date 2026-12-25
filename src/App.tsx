@@ -117,16 +117,34 @@ export default function App() {
     setToast(tr.misc.saveExported);
   };
 
+  const handleReplaceLeague = (next: LeagueState) => {
+    clearLiveMatch();
+    setLiveSession(null);
+    setBoxModal(null);
+    setSelectedPlayer(null);
+    setLeague(next);
+  };
+
   const handleImportSave = (file: File) => {
     const reader = new FileReader();
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result)) as LeagueState;
-        if (!parsed?.teams?.length || !parsed?.players?.length) {
+        if (
+          !parsed ||
+          !Array.isArray(parsed.teams) ||
+          parsed.teams.length === 0 ||
+          !Array.isArray(parsed.players) ||
+          parsed.players.length === 0 ||
+          !Array.isArray(parsed.schedule) ||
+          !Array.isArray(parsed.picks) ||
+          typeof parsed.userTeamId !== 'string' ||
+          !parsed.teams.some((tm) => tm.id === parsed.userTeamId)
+        ) {
           setToast(tr.misc.saveInvalid);
           return;
         }
-        setLeague(migrateLeagueSave(parsed));
+        handleReplaceLeague(migrateLeagueSave(parsed));
         setLangChoice(parsed.language ?? 'pt-BR');
         setToast(tr.misc.saveImported);
       } catch {
@@ -254,7 +272,7 @@ export default function App() {
         {tab === 'standings' && <StandingsTab league={league} userTeam={userTeam} language={lang} onSelectPlayer={setSelectedPlayer} />}
         {tab === 'trade' && <TradeTab league={league} userTeam={userTeam} userRoster={userRoster} userPayroll={userPayroll} language={lang} onMutate={mutateLeague} onSelectPlayer={setSelectedPlayer} onToast={setToast} />}
         {tab === 'draft' && <DraftTab league={league} userTeam={userTeam} userRoster={userRoster} language={lang} onMutate={mutateLeague} onToast={setToast} />}
-        {tab === 'history' && <HistoryTab league={league} language={lang} onReplaceLeague={setLeague} onToast={setToast} />}
+        {tab === 'history' && <HistoryTab league={league} language={lang} onReplaceLeague={handleReplaceLeague} onToast={setToast} />}
       </main>
 
       <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#0d1118]/95 backdrop-blur border-t border-[#232a38] grid grid-cols-6">

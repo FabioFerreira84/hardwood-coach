@@ -18,6 +18,7 @@ import {
   evaluateTrade,
   getConferenceStandings,
   runDraftLottery,
+  simulateCurrentRound,
   simulateEntirePlayoffSeries,
   simulateMultipleRounds,
   upgradeFacility,
@@ -597,5 +598,110 @@ describe('Hardwood Coach — League, Schedule, Trades & Multi-Season Loop', () =
     const insights = buildPostGameInsights(box);
     expect(insights.length).toBeGreaterThan(0);
     expect(insights.length).toBeLessThanOrEqual(4);
+  });
+
+  it('ticks injury recovery and fatigue exactly once per simulated round', () => {
+    const rng = createSeededRng(1111);
+    const league = createNewLeague(rng, 'bos-har', 'pt-BR');
+    const injured = league.players.find((pl) => pl.teamId === 'bos-har')!;
+    injured.injuryGamesLeft = 4;
+
+    simulateCurrentRound(league, rng);
+    expect(injured.injuryGamesLeft).toBe(3);
+
+    simulateCurrentRound(league, rng);
+    expect(injured.injuryGamesLeft).toBe(2);
+  });
+
+  it('rejects self-trades, duplicate IDs, and wrong ownership in evaluateTrade', () => {
+    const rng = createSeededRng(2222);
+    const league = createNewLeague(rng, 'bos-har', 'pt-BR');
+    const bosP = league.players.find((pl) => pl.teamId === 'bos-har')!;
+    const laP = league.players.find((pl) => pl.teamId === 'la-gol')!;
+    const miaP = league.players.find((pl) => pl.teamId === 'mia-sol')!;
+    const laPick = league.picks.find((pk) => pk.ownerTeamId === 'la-gol')!;
+
+    // Self-trade
+    expect(evaluateTrade(league, {
+      fromTeamId: 'bos-har',
+      toTeamId: 'bos-har',
+      fromPlayerIds: [bosP.id],
+      toPlayerIds: [bosP.id],
+      fromPickIds: [],
+      toPickIds: [],
+    }).accepted).toBe(false);
+
+    // Duplicate player ID
+    expect(evaluateTrade(league, {
+      fromTeamId: 'bos-har',
+      toTeamId: 'la-gol',
+      fromPlayerIds: [bosP.id, bosP.id],
+      toPlayerIds: [laP.id],
+      fromPickIds: [],
+      toPickIds: [],
+    }).accepted).toBe(false);
+
+    // Wrong player ownership
+    expect(evaluateTrade(league, {
+      fromTeamId: 'bos-har',
+      toTeamId: 'la-gol',
+      fromPlayerIds: [miaP.id],
+      toPlayerIds: [laP.id],
+      fromPickIds: [],
+      toPickIds: [],
+    }).accepted).toBe(false);
+
+    // Wrong pick ownership
+    expect(evaluateTrade(league, {
+      fromTeamId: 'bos-har',
+      toTeamId: 'la-gol',
+      fromPlayerIds: [],
+      toPlayerIds: [laP.id],
+      fromPickIds: [laPick.id],
+      toPickIds: [],
+    }).accepted).toBe(false);
+  });
+
+  it('deducts budget and narrows scouted prospect ranges when upgrading scouting', () => {
+    const rng = createSeededRng(3333);
+    const league = createNewLeague(rng, 'bos-har', 'pt-BR');
+    league.budget = 200;
+    const avgSpread = () =>
+      league.draftClass.reduce(
+        (s, pr) => s + (pr.scoutedOvrMax - pr.scoutedOvrMin) + (pr.scoutedPotMax - pr.scoutedPotMin),
+        0,
+      ) / league.draftClass.length;
+
+    const initialLevel = league.scoutingLevel;
+    const initialBudget = league.budget;
+    const spreadBefore = avgSpread();
+
+    expect(upgradeFacility(league, 'scouting', rng).ok).toBe(true);
+    expect(league.scoutingLevel).toBe(initialLevel + 1);
+    expect(league.budget).toBeLessThan(initialBudget);
+
+    // Upgrade to max level (5) so fog-of-war is clearly tighter
+    while (league.scoutingLevel < 5) {
+      expect(upgradeFacility(league, 'scouting', rng).ok).toBe(true);
+    }
+    const spreadAfter = avgSpread();
+    expect(spreadAfter).toBeLessThan(spreadBefore);
+  });
+
+  it('accepts homeArenaLevel in simulateMatch', () => {
+    const rng = createSeededRng(4444);
+    const league = createNewLeague(rng, 'bos-har', 'pt-BR');
+    const home = league.teams[0];
+    const away = league.teams[1];
+    const box = simulateMatch(
+      rng,
+      'arena_lvl_test',
+      home,
+      getTeamRoster(league.players, home.id),
+      away,
+      getTeamRoster(league.players, away.id),
+      5,
+    );
+    expect(box.home.score).not.toBe(box.away.score);
   });
 });

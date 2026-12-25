@@ -4,8 +4,11 @@ import {
   advanceToNextSeason,
   autoAdvanceAiDraftPicks,
   autoDraftRemaining,
+  getFacilityUpgradeCost,
   pickDraftProspect,
+  upgradeFacility,
 } from '../../engine/leagueEngine';
+import { formatMoney } from '../../engine/playerUtils';
 import { evaluateCandidateFit } from '../../engine/chemistry';
 
 interface DraftTabProps {
@@ -40,17 +43,25 @@ export function DraftTab({
           </div>
         </div>
         <div className="flex gap-2">
-          {league.scoutingLevel < 5 && (
-            <button
-              onClick={() => onMutate((draft) => {
-                draft.scoutingLevel = Math.min(5, draft.scoutingLevel + 1);
-                onToast(`${tr.misc.scouting} Lvl ${draft.scoutingLevel}`);
-              })}
-              className="px-3 py-1.5 rounded-lg bg-[#1a2230] hover:bg-[#232e42] text-xs font-semibold text-amber-300 border border-amber-500/40"
-            >
-              {tr.misc.upgradeScout}
-            </button>
-          )}
+          {league.scoutingLevel < 5 && (() => {
+            const cost = getFacilityUpgradeCost(league.scoutingLevel);
+            const canUpgrade = (league.budget ?? 18) >= cost;
+            return (
+              <button
+                disabled={!canUpgrade}
+                onClick={() => onMutate((draft) => {
+                  const res = upgradeFacility(draft, 'scouting');
+                  if (res.ok) onToast(`${tr.misc.scouting} Lvl ${draft.scoutingLevel}`);
+                  else if (res.reason === 'funds') {
+                    onToast(language === 'pt-BR' ? 'Caixa insuficiente.' : 'Insufficient budget.');
+                  }
+                })}
+                className="px-3 py-1.5 rounded-lg bg-[#1a2230] hover:bg-[#232e42] disabled:opacity-40 text-xs font-semibold text-amber-300 border border-amber-500/40"
+              >
+                {tr.misc.upgradeScout} ({formatMoney(cost)})
+              </button>
+            );
+          })()}
           {league.phase === 'DRAFT' && (
             <button
               onClick={() => onMutate((draft) => { autoDraftRemaining(draft); })}

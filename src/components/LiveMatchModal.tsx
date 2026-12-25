@@ -344,7 +344,10 @@ export function LiveMatchModal({
                 ))}
               </select>
               <button
-                onClick={handleNextQuarter}
+                onClick={() => {
+                  setTimeoutOpen(false);
+                  setIsPlaying(true);
+                }}
                 className="px-3 py-1 rounded bg-amber-500 text-black font-bold text-xs"
               >
                 {language === 'pt-BR' ? 'Aplicar & Jogar' : 'Apply & Resume'}

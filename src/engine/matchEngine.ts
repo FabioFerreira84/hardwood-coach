@@ -387,8 +387,9 @@ export function simulateMatch(
   homeRoster: Player[],
   awayTeam: Team,
   awayRoster: Player[],
+  homeArenaLevel = 1,
 ): BoxScore {
-  const session = createLiveMatch(gameId, homeTeam, homeRoster, awayTeam, awayRoster);
+  const session = createLiveMatch(gameId, homeTeam, homeRoster, awayTeam, awayRoster, homeArenaLevel);
   let safety = 0;
   while (!session.finished && safety < 10) {
     stepLiveQuarter(rng, session);
