@@ -1,4 +1,4 @@
-# Dependencies
+﻿# Dependencies
 node_modules
 dist
 dist-ssr
@@ -23,3 +23,7 @@ pnpm-debug.log*
 *.sw?
 
 *.tsbuildinfo
+
+# itch.io packaging artifacts
+itch-assets/
+*-itch.zip
