@@ -34,6 +34,7 @@ interface LiveMatchModalProps {
   language: Language;
   muted: boolean;
   onSyncTactics?: (tactics: TeamTactics) => void;
+  onCommitFinished?: (box: BoxScore) => void;
   onFinish: (box: BoxScore) => void;
   onCancel: () => void;
 }
@@ -44,6 +45,7 @@ export function LiveMatchModal({
   language,
   muted,
   onSyncTactics,
+  onCommitFinished,
   onFinish,
   onCancel,
 }: LiveMatchModalProps) {
@@ -56,6 +58,7 @@ export function LiveMatchModal({
   const [speed, setSpeed] = useState<1 | 2 | 4>(2);
   const hitClutchRef = useRef(false);
   const clutchReportedRef = useRef(false);
+  const committedBoxRef = useRef<BoxScore | null>(null);
 
   const userSide: 'home' | 'away' = session.home.team.id === userTeamId ? 'home' : 'away';
   const userState = userSide === 'home' ? session.home : session.away;
@@ -114,9 +117,40 @@ export function LiveMatchModal({
     return () => window.clearInterval(timer);
   }, [isPlaying, stepDelayMs, session, muted, designerOpen]);
 
+  const ensureCommitted = (): BoxScore => {
+    if (!committedBoxRef.current) {
+      const box = finalizeLiveMatch(session);
+      committedBoxRef.current = box;
+      onSyncTactics?.(structuredClone(userState.team.tactics));
+      onCommitFinished?.(box);
+    }
+    return committedBoxRef.current;
+  };
+
+  useEffect(() => {
+    if (session.finished && !committedBoxRef.current) {
+      ensureCommitted();
+    }
+  });
+
   const finishAndSync = () => {
-    onSyncTactics?.(structuredClone(userState.team.tactics));
-    onFinish(finalizeLiveMatch(session));
+    const box = ensureCommitted();
+    onFinish(box);
+  };
+
+  const handleCloseClick = () => {
+    if (session.finished) {
+      finishAndSync();
+      return;
+    }
+    if (session.events.length > 0) {
+      const msg =
+        language === 'pt-BR'
+          ? 'Sair agora vai descartar esta partida em andamento. Deseja cancelar o jogo?'
+          : 'Leaving now will discard this match in progress. Cancel the game?';
+      if (!window.confirm(msg)) return;
+    }
+    onCancel();
   };
 
   const handleNextQuarter = () => {
@@ -208,7 +242,7 @@ export function LiveMatchModal({
               <TeamLogo team={session.away.team} size="md" />
             </div>
 
-            <button onClick={onCancel} className="ml-1 p-1.5 rounded-lg bg-[#151a24] hover:bg-[#1f2634] text-zinc-400 border border-[#232a38]" aria-label={tr.actions.close}>
+            <button onClick={handleCloseClick} className="ml-1 p-1.5 rounded-lg bg-[#151a24] hover:bg-[#1f2634] text-zinc-400 border border-[#232a38]" aria-label={tr.actions.close}>
               <X className="w-4 h-4" />
             </button>
           </div>

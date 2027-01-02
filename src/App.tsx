@@ -77,7 +77,7 @@ export default function App() {
 
   // Guard against stale/orphaned live match sessions whose game or round already passed
   useEffect(() => {
-    if (!liveSession) return;
+    if (!liveSession || liveSession.finished) return;
     if (!league) {
       clearLiveMatch();
       setLiveSession(null);
@@ -131,8 +131,16 @@ export default function App() {
   }, [league]);
 
   useEffect(() => {
-    if (league) saveLeague(league);
-  }, [league]);
+    if (!league) return;
+    const saved = saveLeague(league);
+    if (!saved) {
+      setToast(
+        lang === 'pt-BR'
+          ? 'Aviso: espaço local cheio — exporte seu save (botão Download) para não perder progresso.'
+          : 'Warning: local storage full — export your save (Download button) to keep progress.',
+      );
+    }
+  }, [league, lang]);
 
   useEffect(() => {
     if (!toast) return;
@@ -286,9 +294,12 @@ export default function App() {
     });
   };
 
-  const handleFinishLive = (box: BoxScore) => {
+  const liveCommittedGameIdRef = useRef<string | null>(null);
+
+  const commitLiveResult = (box: BoxScore) => {
+    if (liveCommittedGameIdRef.current === box.gameId) return;
+    liveCommittedGameIdRef.current = box.gameId;
     const seriesId = liveSession?.playoffSeriesId;
-    setLiveSession(null);
     mutateLeague((draft) => {
       if (seriesId && draft.phase === 'PLAYOFFS') {
         const curRound = draft.playoffs.find((s) => s.id === seriesId)?.round;
@@ -303,6 +314,11 @@ export default function App() {
         simulateCurrentRound(draft, () => Math.random(), box);
       }
     });
+  };
+
+  const handleFinishLive = (box: BoxScore) => {
+    commitLiveResult(box);
+    setLiveSession(null);
     setBoxModal(box);
   };
 
@@ -428,7 +444,7 @@ export default function App() {
       </nav>
 
       <Suspense fallback={null}>
-        {liveSession && <LiveMatchModal session={liveSession} userTeamId={userTeam.id} language={lang} muted={muted} onSyncTactics={handleSyncLiveTactics} onFinish={(box) => { clearLiveMatch(); handleFinishLive(box); }} onCancel={() => { clearLiveMatch(); setLiveSession(null); }} />}
+        {liveSession && <LiveMatchModal session={liveSession} userTeamId={userTeam.id} language={lang} muted={muted} onSyncTactics={handleSyncLiveTactics} onCommitFinished={(box) => { clearLiveMatch(); commitLiveResult(box); }} onFinish={(box) => { clearLiveMatch(); handleFinishLive(box); }} onCancel={() => { clearLiveMatch(); setLiveSession(null); }} />}
         {boxModal && <BoxScoreModal box={boxModal} teams={league.teams} language={lang} onClose={() => setBoxModal(null)} />}
         {selectedPlayer && <PlayerSheetModal player={selectedPlayer} allPlayers={league.players} teams={league.teams} language={lang} onClose={() => setSelectedPlayer(null)} />}
       </Suspense>
