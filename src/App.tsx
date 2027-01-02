@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   BarChart3,
@@ -12,24 +12,33 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { BoxScore, Language, LeagueState, Player } from './types/game';
+import type { BoxScore, Language, LeagueState, Player, TeamTactics } from './types/game';
 import { t, REGULAR_SEASON_ROUNDS } from './i18n';
 import { createNewLeague } from './engine/generator';
-import { loadLeague, migrateLeagueSave, saveLeague, simulateCurrentRound } from './engine/leagueEngine';
+import {
+  consumeSaveCorruptionWarning,
+  loadLeague,
+  migrateLeagueSave,
+  saveLeague,
+  simulateCurrentRound,
+  simulatePlayoffGame,
+} from './engine/leagueEngine';
 import { calcTeamPayroll, formatMoney, getTeamRoster } from './engine/playerUtils';
 import { clearLiveMatch, createLiveMatch, loadLiveMatch, type LiveMatchSession } from './engine/matchEngine';
 import { installErrorTelemetry, trackEvent, trackFirstAction } from './engine/telemetry';
+import { playFanfare } from './utils/sound';
 import { TeamLogo } from './components/TeamLogo';
-import { BoxScoreModal } from './components/BoxScoreModal';
-import { LiveMatchModal } from './components/LiveMatchModal';
-import { PlayerSheetModal } from './components/PlayerSheetModal';
 import { TeamSelectScreen } from './components/tabs/TeamSelectScreen';
 import { ArenaTab } from './components/tabs/ArenaTab';
-import { RosterTab } from './components/tabs/RosterTab';
-import { StandingsTab } from './components/tabs/StandingsTab';
-import { TradeTab } from './components/tabs/TradeTab';
-import { DraftTab } from './components/tabs/DraftTab';
-import { HistoryTab } from './components/tabs/HistoryTab';
+
+const BoxScoreModal = lazy(() => import('./components/BoxScoreModal').then((m) => ({ default: m.BoxScoreModal })));
+const LiveMatchModal = lazy(() => import('./components/LiveMatchModal').then((m) => ({ default: m.LiveMatchModal })));
+const PlayerSheetModal = lazy(() => import('./components/PlayerSheetModal').then((m) => ({ default: m.PlayerSheetModal })));
+const RosterTab = lazy(() => import('./components/tabs/RosterTab').then((m) => ({ default: m.RosterTab })));
+const StandingsTab = lazy(() => import('./components/tabs/StandingsTab').then((m) => ({ default: m.StandingsTab })));
+const TradeTab = lazy(() => import('./components/tabs/TradeTab').then((m) => ({ default: m.TradeTab })));
+const DraftTab = lazy(() => import('./components/tabs/DraftTab').then((m) => ({ default: m.DraftTab })));
+const HistoryTab = lazy(() => import('./components/tabs/HistoryTab').then((m) => ({ default: m.HistoryTab })));
 
 type TabId = 'hub' | 'roster' | 'standings' | 'trade' | 'draft' | 'history';
 
@@ -56,8 +65,38 @@ export default function App() {
   useEffect(() => {
     const uninstall = installErrorTelemetry();
     trackEvent('session_start', { hasSave: Boolean(league) });
+    if (consumeSaveCorruptionWarning()) {
+      setToast(
+        lang === 'pt-BR'
+          ? 'Aviso: save anterior estava corrompido e foi reiniciado com segurança.'
+          : 'Warning: previous save was corrupted and safely reset.',
+      );
+    }
     return uninstall;
   }, []);
+
+  // Guard against stale/orphaned live match sessions whose game or round already passed
+  useEffect(() => {
+    if (!liveSession) return;
+    if (!league) {
+      clearLiveMatch();
+      setLiveSession(null);
+      return;
+    }
+    if (liveSession.playoffSeriesId) {
+      const ser = league.playoffs.find((s) => s.id === liveSession.playoffSeriesId);
+      if (league.phase !== 'PLAYOFFS' || !ser || ser.winnerId) {
+        clearLiveMatch();
+        setLiveSession(null);
+      }
+    } else {
+      const sched = league.schedule.find((g) => g.id === liveSession.gameId);
+      if (league.phase !== 'REGULAR' || !sched || sched.played || sched.round !== league.round) {
+        clearLiveMatch();
+        setLiveSession(null);
+      }
+    }
+  }, [league, liveSession]);
 
   useEffect(() => {
     if (!league) {
@@ -216,9 +255,54 @@ export default function App() {
     );
   };
 
+  const handlePlayLivePlayoff = (seriesId: string) => {
+    if (!league || league.phase !== 'PLAYOFFS') return;
+    const series = league.playoffs.find((s) => s.id === seriesId && !s.winnerId);
+    if (!series) return;
+    trackFirstAction('live_match');
+    const gameNum = series.topWins + series.bottomWins + 1;
+    const topHome = gameNum === 1 || gameNum === 2 || gameNum === 5 || gameNum === 7;
+    const homeId = topHome ? series.topSeedId : series.bottomSeedId;
+    const awayId = topHome ? series.bottomSeedId : series.topSeedId;
+    const home = league.teams.find((tm) => tm.id === homeId)!;
+    const away = league.teams.find((tm) => tm.id === awayId)!;
+    setLiveSession(
+      createLiveMatch(
+        `${series.id}_g${gameNum}`,
+        home,
+        getTeamRoster(league.players, home.id),
+        away,
+        getTeamRoster(league.players, away.id),
+        home.id === league.userTeamId ? (league.facilities?.arena ?? 1) : 1,
+        series.id,
+      ),
+    );
+  };
+
+  const handleSyncLiveTactics = (nextTactics: TeamTactics) => {
+    mutateLeague((draft) => {
+      const tm = draft.teams.find((x) => x.id === draft.userTeamId);
+      if (tm) tm.tactics = nextTactics;
+    });
+  };
+
   const handleFinishLive = (box: BoxScore) => {
+    const seriesId = liveSession?.playoffSeriesId;
     setLiveSession(null);
-    mutateLeague((draft) => { simulateCurrentRound(draft, () => Math.random(), box); });
+    mutateLeague((draft) => {
+      if (seriesId && draft.phase === 'PLAYOFFS') {
+        const curRound = draft.playoffs.find((s) => s.id === seriesId)?.round;
+        let res = simulatePlayoffGame(draft, () => Math.random(), seriesId, box);
+        if (curRound) {
+          for (const other of draft.playoffs.filter((o) => o.round === curRound && o.id !== seriesId && !o.winnerId)) {
+            res = simulatePlayoffGame(draft, () => Math.random(), other.id);
+          }
+        }
+        if (res.phase === 'LOTTERY') playFanfare(muted);
+      } else {
+        simulateCurrentRound(draft, () => Math.random(), box);
+      }
+    });
     setBoxModal(box);
   };
 
@@ -268,7 +352,15 @@ export default function App() {
             </span>
             <span className="text-zinc-600">/ {formatMoney(league.salaryCap)}</span>
             <div className="w-20 h-1.5 rounded-full bg-[#1a202d] overflow-hidden">
-              <div className={`h-full ${userPayroll > league.salaryCap ? 'bg-red-500' : 'bg-amber-500'}`} style={{ width: `${capPct}%` }} />
+              <svg viewBox="0 0 100 6" className="w-full h-full block" preserveAspectRatio="none">
+                <rect
+                  x="0"
+                  y="0"
+                  width={capPct}
+                  height="6"
+                  fill={userPayroll > league.salaryCap ? '#ef4444' : '#f59e0b'}
+                />
+              </svg>
             </div>
           </div>
 
@@ -313,12 +405,14 @@ export default function App() {
       </header>
 
       <main className="max-w-6xl mx-auto px-3 sm:px-4 py-4">
-        {tab === 'hub' && <ArenaTab league={league} userTeam={userTeam} nextGame={nextGame} language={lang} muted={muted} onMutate={mutateLeague} onPlayLive={handlePlayLive} onOpenBox={setBoxModal} onGoDraft={() => setTab('draft')} onToast={setToast} />}
-        {tab === 'roster' && <RosterTab league={league} userTeam={userTeam} userRoster={userRoster} userPayroll={userPayroll} freeAgents={freeAgents} language={lang} onMutate={mutateLeague} onSelectPlayer={setSelectedPlayer} onToast={setToast} />}
-        {tab === 'standings' && <StandingsTab league={league} userTeam={userTeam} language={lang} onSelectPlayer={setSelectedPlayer} />}
-        {tab === 'trade' && <TradeTab league={league} userTeam={userTeam} userRoster={userRoster} userPayroll={userPayroll} language={lang} onMutate={mutateLeague} onSelectPlayer={setSelectedPlayer} onToast={setToast} />}
-        {tab === 'draft' && <DraftTab league={league} userTeam={userTeam} userRoster={userRoster} language={lang} onMutate={mutateLeague} onToast={setToast} />}
-        {tab === 'history' && <HistoryTab league={league} language={lang} onReplaceLeague={handleReplaceLeague} onToast={setToast} />}
+        <Suspense fallback={<div className="led-panel rounded-2xl p-8 text-center font-mono text-xs text-zinc-400">Loading...</div>}>
+          {tab === 'hub' && <ArenaTab league={league} userTeam={userTeam} nextGame={nextGame} language={lang} muted={muted} onMutate={mutateLeague} onPlayLive={handlePlayLive} onPlayLivePlayoff={handlePlayLivePlayoff} onOpenBox={setBoxModal} onGoDraft={() => setTab('draft')} onToast={setToast} />}
+          {tab === 'roster' && <RosterTab league={league} userTeam={userTeam} userRoster={userRoster} userPayroll={userPayroll} freeAgents={freeAgents} language={lang} onMutate={mutateLeague} onSelectPlayer={setSelectedPlayer} onToast={setToast} />}
+          {tab === 'standings' && <StandingsTab league={league} userTeam={userTeam} language={lang} onSelectPlayer={setSelectedPlayer} />}
+          {tab === 'trade' && <TradeTab league={league} userTeam={userTeam} userRoster={userRoster} userPayroll={userPayroll} language={lang} onMutate={mutateLeague} onSelectPlayer={setSelectedPlayer} onToast={setToast} />}
+          {tab === 'draft' && <DraftTab league={league} userTeam={userTeam} userRoster={userRoster} language={lang} onMutate={mutateLeague} onToast={setToast} />}
+          {tab === 'history' && <HistoryTab league={league} language={lang} onReplaceLeague={handleReplaceLeague} onToast={setToast} />}
+        </Suspense>
       </main>
 
       <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#0d1118]/95 backdrop-blur border-t border-[#232a38] grid grid-cols-6">
@@ -333,9 +427,11 @@ export default function App() {
         })}
       </nav>
 
-      {liveSession && <LiveMatchModal session={liveSession} userTeamId={userTeam.id} language={lang} muted={muted} onFinish={(box) => { clearLiveMatch(); handleFinishLive(box); }} onCancel={() => { clearLiveMatch(); setLiveSession(null); }} />}
-      {boxModal && <BoxScoreModal box={boxModal} teams={league.teams} language={lang} onClose={() => setBoxModal(null)} />}
-      {selectedPlayer && <PlayerSheetModal player={selectedPlayer} allPlayers={league.players} teams={league.teams} language={lang} onClose={() => setSelectedPlayer(null)} />}
+      <Suspense fallback={null}>
+        {liveSession && <LiveMatchModal session={liveSession} userTeamId={userTeam.id} language={lang} muted={muted} onSyncTactics={handleSyncLiveTactics} onFinish={(box) => { clearLiveMatch(); handleFinishLive(box); }} onCancel={() => { clearLiveMatch(); setLiveSession(null); }} />}
+        {boxModal && <BoxScoreModal box={boxModal} teams={league.teams} language={lang} onClose={() => setBoxModal(null)} />}
+        {selectedPlayer && <PlayerSheetModal player={selectedPlayer} allPlayers={league.players} teams={league.teams} language={lang} onClose={() => setSelectedPlayer(null)} />}
+      </Suspense>
       {toast && <div className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-amber-500 text-black text-xs font-bold shadow-lg">{toast}</div>}
     </div>
   );

@@ -16,7 +16,6 @@ import {
 } from '../i18n';
 import {
   calcFairSalary,
-  calcOvr,
   calcTeamPayroll,
   emptySeasonStats,
   getTeamRoster,
@@ -28,7 +27,7 @@ import {
   generateSchedule,
 } from './generator';
 import { simulateMatch } from './matchEngine';
-import { clamp, pick, randInt, uid, type Rng } from '../utils/rng';
+import { clamp, randInt, uid, type Rng } from '../utils/rng';
 import {
   emptyLeagueRecords,
   pickAllLeagueTeams,
@@ -47,6 +46,14 @@ import {
   runAiDeadlineMoves,
   updateAiBoardProfiles,
 } from './tradeEngine';
+import {
+  assignPlayerMentor,
+  awardMatchAndRoundDevelopment,
+  getMaxDrillsPerRound,
+  runOffseasonPlayerProgression,
+  runSpecificDrill,
+} from './trainingEngine';
+import { DEFAULT_PLAYBOOK } from './match/playbook';
 export {
   emptyLeagueRecords,
   pickAllLeagueTeams,
@@ -60,6 +67,9 @@ export {
   executeTrade,
   runAiDeadlineMoves,
   updateAiBoardProfiles,
+  assignPlayerMentor,
+  getMaxDrillsPerRound,
+  runSpecificDrill,
 };
 
 function applyBoxToSeasonStats(player: Player, line: PlayerBoxLine) {
@@ -269,6 +279,7 @@ export function simulateCurrentRound(state: LeagueState, rng: Rng, userLiveBox?:
   if (state.phase !== 'REGULAR') return state;
   const roundGames = state.schedule.filter((g) => g.round === state.round && !g.played);
   const roundPlayedIds = new Set<string>();
+  const roundBoxes: BoxScore[] = [];
   for (const game of roundGames) {
     const isUserGame = game.homeTeamId === state.userTeamId || game.awayTeamId === state.userTeamId;
     let box: BoxScore;
@@ -289,12 +300,14 @@ export function simulateCurrentRound(state: LeagueState, rng: Rng, userLiveBox?:
       );
     }
     applyRegularGameResult(state, game.id, box);
+    roundBoxes.push(box);
     for (const line of [...box.home.players, ...box.away.players]) {
       if (line.minutes > 0) roundPlayedIds.add(line.playerId);
     }
   }
   if (roundGames.length > 0) {
     recoverLeagueFatigue(state, roundPlayedIds, rng);
+    awardMatchAndRoundDevelopment(state, roundBoxes, true, rng);
   }
   state.round += 1;
   // Living league: AI teams make strategic deadline moves on key rounds
@@ -302,6 +315,7 @@ export function simulateCurrentRound(state: LeagueState, rng: Rng, userLiveBox?:
     runAiDeadlineMoves(state, rng);
   }
   maybeAdvanceRegularPhase(state, rng);
+  if (state.news.length > 60) state.news = state.news.slice(0, 60);
   return { ...state };
 }
 
@@ -420,10 +434,16 @@ function advancePlayoffsBracket(state: LeagueState, rng: Rng) {
     });
 
     state.phase = 'LOTTERY';
+    if (state.news.length > 60) state.news = state.news.slice(0, 60);
   }
 }
 
-export function simulatePlayoffGame(state: LeagueState, rng: Rng, seriesId: string): LeagueState {
+export function simulatePlayoffGame(
+  state: LeagueState,
+  rng: Rng,
+  seriesId: string,
+  userLiveBox?: BoxScore,
+): LeagueState {
   if (state.phase !== 'PLAYOFFS') return state;
   const series = state.playoffs.find((s) => s.id === seriesId);
   if (!series || series.winnerId) return state;
@@ -436,16 +456,41 @@ export function simulatePlayoffGame(state: LeagueState, rng: Rng, seriesId: stri
   const away = state.teams.find((t) => t.id === awayId)!;
 
   const homeArenaLevel = home.id === state.userTeamId ? (state.facilities?.arena ?? 1) : 1;
-  const box = simulateMatch(
-    rng,
-    `${series.id}_g${gameNum}`,
-    home,
-    getTeamRoster(state.players, home.id),
-    away,
-    getTeamRoster(state.players, away.id),
-    homeArenaLevel,
-  );
+  const box =
+    userLiveBox ??
+    simulateMatch(
+      rng,
+      `${series.id}_g${gameNum}`,
+      home,
+      getTeamRoster(state.players, home.id),
+      away,
+      getTeamRoster(state.players, away.id),
+      homeArenaLevel,
+    );
   series.games.push(box);
+
+  // Fix silent bug: accumulate playoff fatigue, tick injury healing, and award playoff XP
+  const playedIds = new Set<string>();
+  const playerMap = new Map(state.players.map((p) => [p.id, p]));
+  for (const line of [...box.home.players, ...box.away.players]) {
+    if (line.minutes > 0) {
+      playedIds.add(line.playerId);
+      const pl = playerMap.get(line.playerId);
+      if (pl) {
+        pl.fatigue = clamp(Math.round(pl.fatigue + Math.max(0, (line.minutes - 20) * 0.45)), 0, 100);
+      }
+    }
+  }
+  for (const pl of state.players) {
+    if (pl.teamId !== homeId && pl.teamId !== awayId) continue;
+    const isUser = pl.teamId === state.userTeamId;
+    const medBonus = isUser ? Math.max(0, (state.facilities?.medicalLab ?? 1) - 1) * 2 : 0;
+    if ((pl.injuryGamesLeft ?? 0) > 0) {
+      pl.injuryGamesLeft = Math.max(0, (pl.injuryGamesLeft ?? 0) - 1);
+    }
+    pl.fatigue = clamp(pl.fatigue - (playedIds.has(pl.id) ? 4 + medBonus : 11 + medBonus), 0, 100);
+  }
+  awardMatchAndRoundDevelopment(state, [box], false, rng);
 
   const winnerId = box.home.score > box.away.score ? home.id : away.id;
   if (winnerId === series.topSeedId) series.topWins += 1;
@@ -673,63 +718,9 @@ export function waivePlayer(state: LeagueState, playerId: string, teamId: string
 }
 
 export function advanceToNextSeason(state: LeagueState, rng: Rng): LeagueState {
-  // 1. Focused player progression & aging
-  const attrKeyMap: Record<Player['trainingFocus'], keyof Player['attrs']> = {
-    INS: 'ins',
-    '3PT': 'tpt',
-    PLY: 'ply',
-    DEF: 'def',
-    REB: 'reb',
-    PHY: 'phy',
-  };
-
-  for (const p of state.players) {
-    p.age += 1;
-    p.fatigue = 0;
-    p.injuryGamesLeft = 0;
-    p.tradeCooldownUntilRound = 0;
-    p.contractYears -= 1;
-
-    const focusedKey = attrKeyMap[p.trainingFocus];
-    if (p.age <= 25 && p.ovr < p.potential) {
-      const tcBonus =
-        p.teamId === state.userTeamId && (state.facilities?.trainingCenter ?? 1) >= 3
-          ? (state.facilities.trainingCenter >= 5 ? 2 : 1)
-          : 0;
-      const gLeagueBonus = p.inGLeague ? 2 : 0;
-      const growth = randInt(rng, 1, 3);
-      p.attrs[focusedKey] = clamp(p.attrs[focusedKey] + growth + 1 + tcBonus + gLeagueBonus, 35, 99);
-
-      // Non-homogeneous archetype-driven growth (prevents "copy-paste" players!)
-      const archetypeKey: keyof Player['attrs'] =
-        p.trait === '3&D' ? (rng() < 0.5 ? 'tpt' : 'def') :
-        p.trait === 'RimProtector' ? (rng() < 0.5 ? 'def' : 'reb') :
-        p.trait === 'FloorGeneral' ? 'ply' :
-        p.trait === 'GlassCleaner' ? 'reb' :
-        p.trait === 'Slasher' ? 'ins' :
-        p.tendency === 'Perimeter' ? 'tpt' :
-        p.tendency === 'Interior' ? 'ins' :
-        p.tendency === 'PassFirst' ? 'ply' :
-        pick(rng, (Object.keys(p.attrs) as (keyof Player['attrs'])[]).filter((k) => k !== focusedKey));
-      p.attrs[archetypeKey] = clamp(p.attrs[archetypeKey] + randInt(rng, 1, p.inGLeague ? 3 : 2), 35, 99);
-    } else if (p.age >= 31) {
-      const decline = p.age >= 34 ? randInt(rng, 2, 4) : randInt(rng, 1, 2);
-      p.attrs.phy = clamp(p.attrs.phy - decline, 40, 99);
-      p.attrs.def = clamp(p.attrs.def - Math.floor(decline / 2), 40, 99);
-      if (p.age >= 35) {
-        p.attrs.ins = clamp(p.attrs.ins - 1, 40, 99);
-      }
-    }
-    if (p.age > 23) p.inGLeague = false;
-
-    p.ovr = calcOvr(p.attrs, p.pos);
-    if (p.contractYears <= 0) {
-      p.teamId = null;
-      p.salary = calcFairSalary(p.ovr, p.age);
-      p.contractYears = 2;
-    }
-    p.seasonStats = emptySeasonStats();
-  }
+  // 1. Focused player progression & aging (delegated to trainingEngine)
+  runOffseasonPlayerProgression(state, rng);
+  state.drillsUsedThisRound = 0;
 
   // Remove retired veterans (38+)
   state.players = state.players.filter((p) => p.age < 38 || p.ovr >= 78);
@@ -854,12 +845,27 @@ export function migrateLeagueSave(parsed: LeagueState): LeagueState {
   if (!Array.isArray(parsed.history)) parsed.history = [];
   if (!Array.isArray(parsed.news)) parsed.news = [];
   if (parsed.lastBoxScore === undefined) parsed.lastBoxScore = null;
+  if (typeof parsed.drillsUsedThisRound !== 'number') parsed.drillsUsedThisRound = 0;
+  for (const tm of parsed.teams) {
+    if (!tm.tactics.playbook || tm.tactics.playbook.length === 0) {
+      tm.tactics.playbook = DEFAULT_PLAYBOOK.map((pl) => ({ ...pl }));
+    }
+    if (tm.tactics.activePlayId === undefined) tm.tactics.activePlayId = null;
+  }
   for (const p of parsed.players) {
     if (typeof p.targetMinutes !== 'number') p.targetMinutes = p.ovr >= 80 ? 32 : 18;
     if (typeof p.fatigue !== 'number') p.fatigue = 0;
+    if (typeof p.xp !== 'number') p.xp = 0;
   }
   parsed.version = CURRENT_SAVE_VERSION;
   return parsed;
+}
+
+let lastSaveCorruptFlag = false;
+export function consumeSaveCorruptionWarning(): boolean {
+  const had = lastSaveCorruptFlag;
+  lastSaveCorruptFlag = false;
+  return had;
 }
 
 export function saveLeague(state: LeagueState) {
@@ -876,11 +882,13 @@ export function loadLeague(): LeagueState | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LeagueState;
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.teams) || !Array.isArray(parsed.players)) {
+      lastSaveCorruptFlag = true;
       return null;
     }
     return migrateLeagueSave(parsed);
   } catch (err) {
     console.error('Failed to load Hardwood Coach state:', err);
+    lastSaveCorruptFlag = true;
     return null;
   }
 }

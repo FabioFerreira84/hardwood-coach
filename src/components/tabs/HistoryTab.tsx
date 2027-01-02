@@ -260,10 +260,22 @@ export function HistoryTab({ league, language, onReplaceLeague, onToast }: Histo
       </div>
 
       <div className="led-panel rounded-2xl p-4 space-y-3">
-        <h2 className="font-display text-2xl font-bold text-amber-400 flex items-center gap-2">
-          <Trophy className="w-5 h-5" />
-          {tr.tabs.history}
-        </h2>
+        <div className="flex items-center gap-3">
+          <img
+            src="./assets/images/championship-trophy.webp"
+            alt={tr.tabs.history}
+            className="w-11 h-11 rounded-xl object-cover border border-amber-500/40 shadow"
+          />
+          <div>
+            <h2 className="font-display text-2xl font-bold text-amber-400 flex items-center gap-2">
+              <Trophy className="w-5 h-5" />
+              {tr.tabs.history}
+            </h2>
+            <div className="text-[11px] text-zinc-400">
+              {language === 'pt-BR' ? 'Galeria dos Campeões, MVPs e Dinastias' : 'Hall of Champions, MVPs & Dynasties'}
+            </div>
+          </div>
+        </div>
         {league.history.length === 0 ? (
           <div className="text-sm text-zinc-400 py-8 text-center">{tr.misc.noHistory}</div>
         ) : (

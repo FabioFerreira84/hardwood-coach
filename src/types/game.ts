@@ -24,6 +24,26 @@ export type TacticalPace = 'Fast' | 'Balanced' | 'Slow';
 export type DefensiveScheme = 'ManToMan' | 'Zone' | 'Switch' | 'Drop';
 export type OffensiveFocus = 'Balanced' | 'Perimeter' | 'Paint' | 'Iso';
 
+export type PlayActionType = 'PnR' | 'DriveKick' | 'Floppy3PT' | 'PostSplit' | 'HornsIso';
+export type PlayZone = 'paint' | 'mid' | 'wing3' | 'corner3' | 'top3';
+
+export interface CustomPlay {
+  id: string;
+  name: string;
+  action: PlayActionType;
+  initiatorSlot: Position;
+  screenerSlot: Position;
+  targetSlot: Position;
+  preferredZone: PlayZone;
+}
+
+export type SpecificDrillType =
+  | 'shoot_3pt'
+  | 'post_footwork'
+  | 'pnr_reads'
+  | 'lockdown_def'
+  | 'versatility_pos';
+
 export interface PlayerAttributes {
   ins: number; // Garrafão / Inside scoring
   tpt: number; // 3 pontos / Perimeter shooting
@@ -77,6 +97,14 @@ export interface Player {
   tradeCooldownUntilRound?: number; // cannot be traded before this round in the current season
   injuryGamesLeft?: number; // 0 or undefined = healthy
   inGLeague?: boolean; // assigned to G-League for youth development
+  xp?: number; // 0..99 in-season progression toward trainingFocus
+  mentorId?: string | null; // veteran teammate passing trait & XP boost
+  mentorProgress?: number; // 0..100 progress toward inheriting mentor's trait
+  posDrillTarget?: Position | null;
+  posDrillProgress?: number; // 0..100 progress toward unlocking secondaryPos
+  disciplineProgress?: number; // 0..100 progress toward reforming Chucker tendency
+  lastGainNote?: Record<Language, string> | null;
+  avatarUrl?: string;
 }
 
 export interface DraftPick {
@@ -92,6 +120,8 @@ export interface TeamTactics {
   pace: TacticalPace;
   defense: DefensiveScheme;
   offense: OffensiveFocus;
+  playbook?: CustomPlay[];
+  activePlayId?: string | null;
 }
 
 export interface TeamRecord {
@@ -118,6 +148,7 @@ export interface Team {
   tactics: TeamTactics;
   record: TeamRecord;
   championships: number;
+  logoUrl?: string;
 }
 
 export interface ScheduledGame {
@@ -303,6 +334,7 @@ export interface RosterDataPack {
     color: string;
     accent: string;
     boardProfile: BoardProfile;
+    logoUrl?: string;
   }>;
   players: Array<{
     name: string;
@@ -315,6 +347,7 @@ export interface RosterDataPack {
     tendency?: Tendency;
     salary?: number;
     contractYears?: number;
+    avatarUrl?: string;
   }>;
 }
 
@@ -366,6 +399,7 @@ export interface LeagueState {
   records: LeagueRecords;
   allTimeRecords?: AllTimeRecords;
   gmContract?: GmContract;
+  drillsUsedThisRound?: number;
   lastBoxScore: BoxScore | null;
   news: { id: string; season: number; round: number; text: Record<Language, string> }[];
 }

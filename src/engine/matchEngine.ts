@@ -1,13 +1,15 @@
-import type {
-  BoxScore,
-  Player,
-  Team,
-  TeamBoxScore,
-} from '../types/game';
+import type { BoxScore, CustomPlay, Player, Team } from '../types/game';
 import { clamp, type Rng } from '../utils/rng';
 import { analyzeTeamChemistry } from './chemistry';
 import { maybeAdjustAiTactics, maybeAiTimeout } from './match/coachAI';
 import { autoRotate, pickStartingLineup } from './match/lineup';
+import {
+  clearLiveMatch,
+  finalizeLiveMatch,
+  loadLiveMatch,
+  saveLiveMatch,
+} from './match/livePersistence';
+import { getTeamPlaybook } from './match/playbook';
 import { simulatePossession } from './match/possession';
 import {
   addEvent,
@@ -17,6 +19,12 @@ import {
 } from './match/types';
 
 export type { LiveMatchSession, LivePlayerState, LiveTeamState };
+export { clearLiveMatch, finalizeLiveMatch, loadLiveMatch, saveLiveMatch };
+
+function refreshSynergy(teamState: LiveTeamState) {
+  const activeRoster = teamState.players.map((lp) => lp.player);
+  teamState.synergyBonus = analyzeTeamChemistry(activeRoster, teamState.team.tactics).activeBonus;
+}
 
 function initTeamState(team: Team, roster: Player[]): LiveTeamState {
   const available = roster.filter((p) => (p.injuryGamesLeft ?? 0) <= 0 && !p.inGLeague);
@@ -64,10 +72,12 @@ function initTeamState(team: Team, roster: Player[]): LiveTeamState {
     };
   });
 
-  const chemistry = analyzeTeamChemistry(roster, team.tactics);
+  const playbook = getTeamPlaybook(team);
+  const clonedTeam: Team = { ...team, tactics: { ...team.tactics, playbook } };
+  const chemistry = analyzeTeamChemistry(activePool, clonedTeam.tactics);
 
   return {
-    team: { ...team, tactics: { ...team.tactics } },
+    team: clonedTeam,
     players,
     quarterScores: [],
     score: 0,
@@ -78,21 +88,34 @@ function initTeamState(team: Team, roster: Player[]): LiveTeamState {
     autoSubs: true,
     homeEdgeBonus: 0,
     synergyBonus: chemistry.activeBonus,
+    activePlayId: clonedTeam.tactics.activePlayId ?? null,
+    atoPlay: null,
+    doubleTeamPlayerId: null,
   };
 }
 
 export function setLiveAutoSubs(session: LiveMatchSession, side: 'home' | 'away', enabled: boolean) {
-  const teamState = side === 'home' ? session.home : session.away;
-  teamState.autoSubs = enabled;
+  (side === 'home' ? session.home : session.away).autoSubs = enabled;
 }
 
-export function setLiveTactics(
-  session: LiveMatchSession,
-  side: 'home' | 'away',
-  tactics: Partial<Team['tactics']>,
-) {
+export function setLiveTactics(session: LiveMatchSession, side: 'home' | 'away', tactics: Partial<Team['tactics']>) {
   const teamState = side === 'home' ? session.home : session.away;
   teamState.team.tactics = { ...teamState.team.tactics, ...tactics };
+  refreshSynergy(teamState);
+}
+
+export function setLiveActivePlay(session: LiveMatchSession, side: 'home' | 'away', playId: string | null) {
+  const teamState = side === 'home' ? session.home : session.away;
+  teamState.activePlayId = playId;
+  teamState.team.tactics.activePlayId = playId;
+}
+
+export function setLiveAtoPlay(session: LiveMatchSession, side: 'home' | 'away', play: CustomPlay | null) {
+  (side === 'home' ? session.home : session.away).atoPlay = play ? { ...play } : null;
+}
+
+export function setLiveDoubleTeam(session: LiveMatchSession, side: 'home' | 'away', rivalPlayerId: string | null) {
+  (side === 'home' ? session.home : session.away).doubleTeamPlayerId = rivalPlayerId;
 }
 
 export function createLiveMatch(
@@ -102,11 +125,13 @@ export function createLiveMatch(
   awayTeam: Team,
   awayRoster: Player[],
   homeArenaLevel = 1,
+  playoffSeriesId?: string,
 ): LiveMatchSession {
   const home = initTeamState(homeTeam, homeRoster);
   home.homeEdgeBonus = Math.max(0, homeArenaLevel - 1) * 0.65;
   return {
     gameId,
+    playoffSeriesId,
     home,
     away: initTeamState(awayTeam, awayRoster),
     quarter: 1,
@@ -119,6 +144,7 @@ export function createLiveMatch(
     possessionSide: 'home',
     lastActorId: null,
     lastPlayKind: 'idle',
+    lastPossession: null,
     finished: false,
     overtimes: 0,
     events: [],
@@ -177,6 +203,10 @@ export function substituteLivePlayer(
   inP.lastSubMin = inP.line.minutes;
   session.lastPlayKind = 'sub';
   session.lastActorId = inP.player.id;
+
+  const rivalState = side === 'home' ? session.away : session.home;
+  if (rivalState.doubleTeamPlayerId === outP.player.id) rivalState.doubleTeamPlayerId = null;
+
   addEvent(session, {
     quarter: session.quarter,
     clockSec: session.clockSec,
@@ -217,7 +247,6 @@ function beginQuarterIfNeeded(session: LiveMatchSession) {
 
   if (isOT) {
     session.overtimes++;
-    // NBA rule: each team receives 2 timeouts per overtime period
     session.home.timeoutsLeft = Math.min(4, session.home.timeoutsLeft + 2);
     session.away.timeoutsLeft = Math.min(4, session.away.timeoutsLeft + 2);
     addEvent(session, {
@@ -288,7 +317,6 @@ export function stepLivePossession(rng: Rng, session: LiveMatchSession): boolean
   const clockSec = Math.max(0, Math.round(durationSec - i * secPerPoss));
   session.clockSec = clockSec;
   const isClutch = session.quarter >= 4 && clockSec <= 120 && Math.abs(session.home.score - session.away.score) <= 8;
-  // Alternating quarter tip/possession (Q1/Q4 home first, Q2/Q3 away first)
   const quarterFirst: 'home' | 'away' = session.quarter === 2 || session.quarter === 3 ? 'away' : 'home';
   const offSide: 'home' | 'away' = i % 2 === 0 ? quarterFirst : quarterFirst === 'home' ? 'away' : 'home';
 
@@ -327,57 +355,9 @@ export function stepLiveQuarter(rng: Rng, session: LiveMatchSession): void {
   if (session.finished) return;
   let guard = 0;
   while (!session.finished && guard < 120) {
-    const ended = stepLivePossession(rng, session);
+    if (stepLivePossession(rng, session)) break;
     guard++;
-    if (ended) break;
   }
-}
-
-function summarizeTeamBox(state: LiveTeamState): TeamBoxScore {
-  const players = state.players.map((p) => ({
-    ...p.line,
-    minutes: Math.round(p.line.minutes * 10) / 10,
-  }));
-  return {
-    teamId: state.team.id,
-    abbr: state.team.abbr,
-    score: state.score,
-    quarterScores: [...state.quarterScores],
-    players,
-    reb: players.reduce((s, p) => s + p.reb, 0),
-    ast: players.reduce((s, p) => s + p.ast, 0),
-    stl: players.reduce((s, p) => s + p.stl, 0),
-    blk: players.reduce((s, p) => s + p.blk, 0),
-    tov: players.reduce((s, p) => s + p.tov, 0),
-    pf: players.reduce((s, p) => s + p.pf, 0),
-    fgm: players.reduce((s, p) => s + p.fgm, 0),
-    fga: players.reduce((s, p) => s + p.fga, 0),
-    tpm: players.reduce((s, p) => s + p.tpm, 0),
-    tpa: players.reduce((s, p) => s + p.tpa, 0),
-    ftm: players.reduce((s, p) => s + p.ftm, 0),
-    fta: players.reduce((s, p) => s + p.fta, 0),
-    timeoutsLeft: state.timeoutsLeft,
-  };
-}
-
-export function finalizeLiveMatch(session: LiveMatchSession): BoxScore {
-  const home = summarizeTeamBox(session.home);
-  const away = summarizeTeamBox(session.away);
-  const winningPlayers = home.score >= away.score ? home.players : away.players;
-  const mvp = [...winningPlayers].sort((a, b) => {
-    const scoreA = a.pts + a.reb * 1.15 + a.ast * 1.35 + (a.stl + a.blk) * 1.8 - a.tov * 1.2;
-    const scoreB = b.pts + b.reb * 1.15 + b.ast * 1.35 + (b.stl + b.blk) * 1.8 - b.tov * 1.2;
-    return scoreB - scoreA;
-  })[0];
-
-  return {
-    gameId: session.gameId,
-    home,
-    away,
-    overtimes: session.overtimes,
-    events: session.events,
-    mvpPlayerId: mvp?.playerId ?? '',
-  };
 }
 
 export function simulateMatch(
@@ -396,38 +376,4 @@ export function simulateMatch(
     safety++;
   }
   return finalizeLiveMatch(session);
-}
-
-const LIVE_STORAGE_KEY = 'hardwood_coach_live_match_v1';
-
-export function saveLiveMatch(session: LiveMatchSession) {
-  try {
-    localStorage.setItem(LIVE_STORAGE_KEY, JSON.stringify(session));
-  } catch (err) {
-    console.error('Failed to save live match session:', err);
-  }
-}
-
-export function loadLiveMatch(): LiveMatchSession | null {
-  try {
-    const raw = localStorage.getItem(LIVE_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as LiveMatchSession;
-    if (!parsed || !parsed.home || !parsed.away || !Array.isArray(parsed.home.players) || !Array.isArray(parsed.away.players)) {
-      return null;
-    }
-    if (parsed.finished) return null;
-    return parsed;
-  } catch (err) {
-    console.error('Failed to load live match session:', err);
-    return null;
-  }
-}
-
-export function clearLiveMatch() {
-  try {
-    localStorage.removeItem(LIVE_STORAGE_KEY);
-  } catch (err) {
-    console.error('Failed to clear live match session:', err);
-  }
 }

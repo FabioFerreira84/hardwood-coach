@@ -19,43 +19,54 @@ export function TeamSelectScreen({
   const templates = createInitialTeams();
 
   return (
-    <div className="min-h-screen arena-header-bg px-4 py-8">
-      <div className="max-w-5xl mx-auto">
-        <div className="flex items-center justify-between gap-4 mb-8">
-          <div>
-            <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-amber-400 mb-1">
-              <Flame className="w-3.5 h-3.5" />
-              Dark Arena • 16 Franchises
+    <div className="min-h-screen arena-header-bg px-4 py-6 sm:py-8">
+      <div className="max-w-5xl mx-auto space-y-6">
+        {/* Atmospheric Dark Arena Hero Banner */}
+        <div className="relative rounded-2xl overflow-hidden border border-amber-500/30 bg-[#0b0e15] shadow-2xl">
+          <img
+            src="./assets/images/arena-hero.webp"
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 w-full h-full object-cover opacity-35 select-none pointer-events-none"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#090b10] via-[#090b10]/75 to-transparent" />
+          <div className="relative z-10 p-5 sm:p-7 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-amber-400 mb-1">
+                <Flame className="w-3.5 h-3.5" />
+                Dark Arena • 16 Franchises
+              </div>
+              <h1 className="font-display text-4xl sm:text-5xl font-extrabold tracking-wide text-white drop-shadow">
+                {tr.appName}
+              </h1>
+              <p className="text-sm text-zinc-300 mt-1 max-w-md">{tr.tagline}</p>
             </div>
-            <h1 className="font-display text-4xl sm:text-5xl font-extrabold tracking-wide text-white">
-              {tr.appName}
-            </h1>
-            <p className="text-sm text-zinc-400 mt-1">{tr.tagline}</p>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                onClick={onToggleLanguage}
+                className="px-3 py-2 rounded-xl bg-[#151a24]/90 border border-[#2a3345] text-xs font-semibold text-zinc-200 hover:border-amber-500/50 flex items-center gap-1.5"
+              >
+                <Globe className="w-3.5 h-3.5 text-amber-400" />
+                {language === 'pt-BR' ? 'PT-BR' : 'EN'}
+              </button>
+              <button
+                onClick={() => onSelectTeam(templates[Math.floor(Math.random() * templates.length)].id)}
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs shadow-lg"
+              >
+                {language === 'pt-BR' ? 'Jogar Agora (Franquia Rápida)' : 'Quick Start (Random Team)'}
+              </button>
+            </div>
           </div>
-          <button
-            onClick={onToggleLanguage}
-            className="px-3 py-1.5 rounded-lg bg-[#151a24] border border-[#232a38] text-xs font-semibold text-zinc-200 hover:border-amber-500/50 flex items-center gap-1.5"
-          >
-            <Globe className="w-3.5 h-3.5 text-amber-400" />
-            {language === 'pt-BR' ? 'PT-BR' : 'EN'}
-          </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
-            {tr.misc.chooseTeam}
-          </h2>
-          <button
-            onClick={() => onSelectTeam(templates[Math.floor(Math.random() * templates.length)].id)}
-            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs shadow-lg"
-          >
-            {language === 'pt-BR' ? 'Jogar Agora (Franquia Rápida)' : 'Quick Start (Random Team)'}
-          </button>
-        </div>
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
+          {tr.misc.chooseTeam}
+        </h2>
 
         {(['East', 'West'] as const).map((conf) => (
-          <div key={conf} className="mb-6">
-            <div className="text-xs font-mono uppercase tracking-widest text-amber-400 mb-2.5">
+          <div key={conf} className="space-y-2.5">
+            <div className="text-xs font-mono uppercase tracking-widest text-amber-400">
               {conf === 'East' ? tr.east : tr.west}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

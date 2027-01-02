@@ -10,6 +10,9 @@ import {
 } from '../../engine/leagueEngine';
 import { formatMoney } from '../../engine/playerUtils';
 import { evaluateCandidateFit } from '../../engine/chemistry';
+import { PlayerAvatar } from '../PlayerAvatar';
+import { TraitBadge } from '../TraitBadge';
+import { TeamLogo } from '../TeamLogo';
 
 interface DraftTabProps {
   league: LeagueState;
@@ -122,11 +125,18 @@ export function DraftTab({
                 <tr key={pr.id} className={`border-b border-[#1a202d] ${pr.draftedByTeamId ? 'opacity-45' : ''}`}>
                   <td className="py-2 font-mono text-zinc-500">{idx + 1}</td>
                   <td className="py-2 pr-2 font-semibold text-white">
-                    {pr.name}
-                    {pr.trait && <span className="ml-1.5 text-[10px] text-amber-400">{tr.traits[pr.trait]}</span>}
-                    {fit.reasons[0] && !pr.draftedByTeamId && (
-                      <div className="text-[10px] font-normal text-zinc-500">{fit.reasons[0]}</div>
-                    )}
+                    <div className="flex items-center gap-2.5">
+                      <PlayerAvatar player={pr} team={draftedTeam ?? undefined} size="sm" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span>{pr.name}</span>
+                          <TraitBadge trait={pr.trait} language={language} compact />
+                        </div>
+                        {fit.reasons[0] && !pr.draftedByTeamId && (
+                          <div className="text-[10px] font-normal text-zinc-500">{fit.reasons[0]}</div>
+                        )}
+                      </div>
+                    </div>
                   </td>
                   <td className="py-2 px-1.5 font-mono text-zinc-300">{pr.pos}</td>
                   <td className="py-2 px-1.5 text-right font-mono text-zinc-400">{pr.age}</td>
@@ -143,7 +153,10 @@ export function DraftTab({
                   </td>
                   <td className="py-2 pl-2 text-right">
                     {draftedTeam ? (
-                      <span className="text-[10px] font-mono text-zinc-400">{draftedTeam.abbr}</span>
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-zinc-300">
+                        <TeamLogo team={draftedTeam} size="sm" />
+                        {draftedTeam.abbr}
+                      </span>
                     ) : userCanPick ? (
                       <button
                         onClick={() => onMutate((draft) => {

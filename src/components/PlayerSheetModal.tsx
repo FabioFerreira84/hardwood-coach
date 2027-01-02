@@ -4,6 +4,7 @@ import type { Language, Player, Team } from '../types/game';
 import { t } from '../i18n';
 import { formatMoney, formatPct } from '../engine/playerUtils';
 import { PlayerAvatar } from './PlayerAvatar';
+import { TraitBadge } from './TraitBadge';
 
 interface PlayerSheetModalProps {
   player: Player;
@@ -54,9 +55,9 @@ export function PlayerSheetModal({
               </span>
             </div>
             <h2 className="font-display text-3xl font-extrabold text-white mt-0.5">{player.name}</h2>
-            <div className="text-xs text-zinc-400 flex flex-wrap gap-2 mt-0.5">
+            <div className="text-xs text-zinc-400 flex flex-wrap items-center gap-2 mt-1">
               <span>{tr.tendencies[player.tendency]}</span>
-              {player.trait && <span className="text-amber-400 font-semibold">• {tr.traits[player.trait]}</span>}
+              <TraitBadge trait={player.trait} language={language} />
               <span className="text-emerald-400 font-mono">{formatMoney(player.salary)} ({player.contractYears}y)</span>
             </div>
             </div>
@@ -123,17 +124,19 @@ export function PlayerSheetModal({
                       </span>
                     )}
                   </div>
-                  <div className="h-2 rounded-full bg-[#1a202d] overflow-hidden relative">
-                    <div
-                      className="h-full bg-gradient-to-r from-amber-600 to-amber-400 rounded-full"
-                      style={{ width: `${v1}%` }}
-                    />
-                    {v2 !== undefined && (
-                      <div
-                        className="absolute top-0 bottom-0 w-0.5 bg-emerald-400"
-                        style={{ left: `${Math.min(99, v2)}%` }}
-                      />
-                    )}
+                  <div className="h-2 rounded-full bg-[#1a202d] overflow-hidden">
+                    <svg viewBox="0 0 100 4" className="w-full h-full block" preserveAspectRatio="none">
+                      <defs>
+                        <linearGradient id={`attr-grad-${key}`} x1="0" y1="0" x2="1" y2="0">
+                          <stop offset="0%" stopColor="#d97706" />
+                          <stop offset="100%" stopColor="#fbbf24" />
+                        </linearGradient>
+                      </defs>
+                      <rect x="0" y="0" width={v1} height="4" rx="2" fill={`url(#attr-grad-${key})`} />
+                      {v2 !== undefined && (
+                        <rect x={Math.min(99, v2)} y="0" width="0.8" height="4" fill="#34d399" />
+                      )}
+                    </svg>
                   </div>
                 </div>
               );

@@ -14,6 +14,7 @@ import {
 } from './playerUtils';
 import { generateInitialPicks, generateDraftClass, generateSchedule } from './generator';
 import { emptyLeagueRecords } from './leagueEngine';
+import { sanitizeMediaUrl } from '../utils/safeMediaUrl';
 
 export function exportRosterDataPack(state: LeagueState, packName?: string): RosterDataPack {
   return {
@@ -28,6 +29,7 @@ export function exportRosterDataPack(state: LeagueState, packName?: string): Ros
       color: tm.color,
       accent: tm.accent,
       boardProfile: tm.boardProfile,
+      ...(tm.logoUrl ? { logoUrl: tm.logoUrl } : {}),
     })),
     players: state.players.map((p) => ({
       name: p.name,
@@ -40,6 +42,7 @@ export function exportRosterDataPack(state: LeagueState, packName?: string): Ros
       tendency: p.tendency,
       salary: p.salary,
       contractYears: p.contractYears,
+      ...(p.avatarUrl ? { avatarUrl: p.avatarUrl } : {}),
     })),
   };
 }
@@ -77,6 +80,7 @@ export function createLeagueFromDataPack(
 
   const teams: Team[] = pack.teams.map((tm) => ({
     ...tm,
+    logoUrl: sanitizeMediaUrl(tm.logoUrl),
     tactics: { pace: 'Balanced', defense: 'ManToMan', offense: 'Balanced' },
     record: {
       wins: 0,
@@ -123,6 +127,7 @@ export function createLeagueFromDataPack(
       morale: 80,
       targetMinutes: ovr >= 80 ? 32 : ovr >= 73 ? 22 : 14,
       trainingFocus: defaultTrainingFocusForPos(rp.pos),
+      avatarUrl: sanitizeMediaUrl(rp.avatarUrl),
       seasonStats: emptySeasonStats(),
       careerStats: emptySeasonStats(),
     };

@@ -1,286 +1,117 @@
-import { useEffect, useState } from 'react';
-import type { Language, Position } from '../types/game';
-import type { LiveMatchSession, LivePlayerState } from '../engine/matchEngine';
+import { useEffect, useRef, useState } from 'react';
+import type { Language } from '../types/game';
+import type { LiveMatchSession } from '../engine/matchEngine';
+import { getTeamPlaybook } from '../engine/match/playbook';
+import { computeCourtFrame, toSvgSpot } from './live/courtChoreography';
+import { CourtPlayerNode } from './live/CourtPlayerNode';
+import { renderTeamEmblem } from './visuals/teamEmblems';
 
 interface LiveCourtViewProps {
   session: LiveMatchSession;
+  userSide: 'home' | 'away';
   language: Language;
+  stepDurationMs?: number;
 }
 
-interface Spot {
-  x: number;
-  y: number;
-}
+export function LiveCourtView({
+  session,
+  userSide,
+  language,
+  stepDurationMs = 960,
+}: LiveCourtViewProps) {
+  const [progress, setProgress] = useState(1);
+  const seqRef = useRef<number>(session.lastPossession?.seq ?? 0);
 
-// Tip-off / dead-ball formation: teams clearly separated on each side of half court
-const HOME_TIPOFF_SPOTS: Record<Position, Spot> = {
-  C:  { x: 44, y: 50 },
-  PF: { x: 37, y: 32 },
-  SF: { x: 37, y: 68 },
-  SG: { x: 26, y: 24 },
-  PG: { x: 23, y: 76 },
-};
-
-const AWAY_TIPOFF_SPOTS: Record<Position, Spot> = {
-  C:  { x: 56, y: 50 },
-  PF: { x: 63, y: 32 },
-  SF: { x: 63, y: 68 },
-  SG: { x: 74, y: 24 },
-  PG: { x: 77, y: 76 },
-};
-
-// Half-court offensive/defensive sets with guaranteed horizontal spacing (never overlapping!)
-const HOME_OFF_SPOTS: Record<Position, Spot> = {
-  PG: { x: 58, y: 50 },
-  SG: { x: 66, y: 17 },
-  SF: { x: 66, y: 83 },
-  PF: { x: 77, y: 27 },
-  C:  { x: 79, y: 69 },
-};
-
-const AWAY_DEF_SPOTS: Record<Position, Spot> = {
-  PG: { x: 67, y: 50 },
-  SG: { x: 75, y: 21 },
-  SF: { x: 75, y: 79 },
-  PF: { x: 86, y: 31 },
-  C:  { x: 88, y: 65 },
-};
-
-const AWAY_OFF_SPOTS: Record<Position, Spot> = {
-  PG: { x: 42, y: 50 },
-  SG: { x: 34, y: 17 },
-  SF: { x: 34, y: 83 },
-  PF: { x: 23, y: 27 },
-  C:  { x: 21, y: 69 },
-};
-
-const HOME_DEF_SPOTS: Record<Position, Spot> = {
-  PG: { x: 33, y: 50 },
-  SG: { x: 25, y: 21 },
-  SF: { x: 25, y: 79 },
-  PF: { x: 14, y: 31 },
-  C:  { x: 12, y: 65 },
-};
-
-const SLOT_PHASE: Record<Position, number> = { PG: 0, SG: 1.4, SF: 2.8, PF: 4.1, C: 5.2 };
-
-function getAnimatedSpot(
-  base: Spot,
-  slot: Position,
-  possIndex: number,
-  isOffense: boolean,
-  isActor: boolean,
-  playKind: LiveMatchSession['lastPlayKind'],
-  livePhase: number,
-  isDeadBall: boolean,
-): Spot {
-  if (isDeadBall) return base;
-
-  const phase = possIndex % 4;
-  const wobbleX = phase === 1 ? 2.2 : phase === 2 ? -1.8 : phase === 3 ? 1.2 : 0;
-  const wobbleY = phase === 1 ? -3.0 : phase === 2 ? 3.2 : phase === 3 ? -1.5 : 1.5;
-
-  // Continuous subtle player motion between events
-  const driftX = Math.sin(livePhase * 1.6 + SLOT_PHASE[slot]) * (isOffense ? 1.8 : 1.1);
-  const driftY = Math.cos(livePhase * 1.3 + SLOT_PHASE[slot]) * (isOffense ? 2.6 : 1.6);
-
-  let x = base.x + (isOffense ? wobbleX : wobbleX * 0.45) + driftX;
-  let y = base.y + (isOffense ? wobbleY : wobbleY * 0.45) + driftY;
-
-  if (isActor && isOffense) {
-    if (playKind === '2pt' || playKind === 'block' || playKind === 'foul') {
-      x = base.x > 50 ? Math.min(89, base.x + 5) : Math.max(11, base.x - 5);
-      y = 50 + (slot === 'PF' || slot === 'SG' ? -7 : slot === 'C' || slot === 'SF' ? 7 : 0);
-    } else if (playKind === '3pt') {
-      x = base.x > 50 ? 69 : 31;
-    }
-  }
-
-  return {
-    x: Math.max(6, Math.min(94, x)),
-    y: Math.max(13, Math.min(87, y)),
-  };
-}
-
-function getBallSpot(
-  session: LiveMatchSession,
-  homePositions: Map<string, Spot>,
-  awayPositions: Map<string, Spot>,
-): Spot {
+  const lp = session.lastPossession;
   const lastEvent = session.events[session.events.length - 1];
-  if (!lastEvent || session.lastPlayKind === 'idle' || session.lastPlayKind === 'timeout' || session.lastPlayKind === 'end') {
-    return { x: 50, y: 50 };
-  }
-
-  const isScore =
-    lastEvent.type === '2PT_MAKE' ||
-    lastEvent.type === '3PT_MAKE' ||
-    lastEvent.type === 'BUZZER' ||
-    lastEvent.type === 'FT_MAKE';
-
-  const isHomeTeamEvent = lastEvent.teamId === session.home.team.id;
-  if (isScore) {
-    return { x: isHomeTeamEvent ? 94.8 : 5.2, y: 50 };
-  }
-
-  if (session.lastActorId) {
-    const actorSpot = homePositions.get(session.lastActorId) ?? awayPositions.get(session.lastActorId);
-    if (actorSpot) return actorSpot;
-  }
-
-  return { x: session.possessionSide === 'home' ? 76 : 24, y: 50 };
-}
-
-function renderPlayerDot(
-  p: LivePlayerState,
-  spot: Spot,
-  color: string,
-  borderColor: string,
-  isActor: boolean,
-  quarter: number,
-  isAway: boolean,
-) {
-  const q4Hot = quarter >= 4 && p.player.trait === 'Q4Closer' && !p.startedGame;
-  const outOfPos = p.slotPos !== p.player.pos;
-  return (
-    <div
-      key={p.player.id}
-      className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center pointer-events-none court-smooth"
-      style={{
-        left: `${spot.x}%`,
-        top: `${spot.y}%`,
-        transition: 'left 320ms cubic-bezier(0.22, 1, 0.36, 1), top 320ms cubic-bezier(0.22, 1, 0.36, 1)',
-        zIndex: isActor ? 25 : isAway ? 12 : 14,
-      }}
-    >
-      {q4Hot && (
-        <span className="mb-0.5 px-1 rounded bg-amber-500 text-black font-mono text-[7px] font-extrabold leading-tight shadow">
-          4Q
-        </span>
-      )}
-      <div
-        className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full border-2 flex items-center justify-center font-mono text-[9px] font-bold text-white shadow-md transition-transform duration-300 ${
-          isActor ? 'scale-115 court-actor-pulse' : ''
-        }`}
-        style={{
-          backgroundColor: color,
-          borderColor: p.line.pf >= 4 ? '#ef4444' : q4Hot ? '#fbbf24' : borderColor,
-          boxShadow: isAway ? '0 0 0 1px rgba(255,255,255,0.45)' : '0 0 0 1px rgba(0,0,0,0.6)',
-        }}
-        title={`${p.player.name} (${p.player.pos} → ${p.slotPos})`}
-      >
-        {p.slotPos}
-      </div>
-      <div className="w-7 h-0.5 rounded-full bg-black/70 mt-0.5 overflow-hidden">
-        <div
-          className={`h-full transition-all duration-300 ${p.stamina < 40 ? 'bg-red-500' : p.stamina < 65 ? 'bg-amber-400' : 'bg-emerald-400'}`}
-          style={{ width: `${Math.round(p.stamina)}%` }}
-        />
-      </div>
-      <span className="text-[7px] font-mono text-zinc-100 bg-black/75 px-1 rounded leading-tight mt-0.5 whitespace-nowrap hidden sm:block">
-        {p.player.name.split(' ').slice(-1)[0]}
-      </span>
-      {outOfPos && (
-        <span className="text-[7px] font-mono text-amber-300/90 leading-none">{p.player.pos}</span>
-      )}
-    </div>
-  );
-}
-
-export function LiveCourtView({ session, language }: LiveCourtViewProps) {
-  const [livePhase, setLivePhase] = useState(0);
-  const homeOn = session.home.players.filter((p) => p.onCourt).slice(0, 5);
-  const awayOn = session.away.players.filter((p) => p.onCourt).slice(0, 5);
-  const lastEvent = session.events[session.events.length - 1];
-  const homeHasBall = session.possessionSide === 'home';
   const isDeadBall =
     session.finished ||
     session.lastPlayKind === 'idle' ||
     session.lastPlayKind === 'end' ||
-    session.lastPlayKind === 'timeout';
+    session.lastPlayKind === 'timeout' ||
+    !lp;
 
   useEffect(() => {
-    if (isDeadBall || typeof window === 'undefined') return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    const id = window.setInterval(() => {
-      setLivePhase((p) => p + 0.35);
-    }, 220);
-    return () => window.clearInterval(id);
-  }, [isDeadBall]);
+    const curSeq = lp?.seq ?? 0;
+    if (curSeq === 0 || isDeadBall) {
+      setProgress(1);
+      seqRef.current = curSeq;
+      return;
+    }
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setProgress(1);
+      seqRef.current = curSeq;
+      return;
+    }
+    seqRef.current = curSeq;
+    const start = performance.now();
+    const dur = Math.max(300, stepDurationMs * 0.92);
+    let raf = 0;
+
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - start) / dur);
+      setProgress(p);
+      if (p < 1) raf = window.requestAnimationFrame(tick);
+    };
+    setProgress(0);
+    raf = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(raf);
+  }, [lp?.seq, isDeadBall, stepDurationMs]);
+
+  const homeOn = session.home.players.filter((p) => p.onCourt).slice(0, 5);
+  const awayOn = session.away.players.filter((p) => p.onCourt).slice(0, 5);
+  const offSide = lp?.offSide ?? session.possessionSide;
+  const homeHasBall = offSide === 'home';
+
+  const frame = computeCourtFrame(session, homeOn, awayOn, progress, isDeadBall);
+  const { playerSpots, ballGround, ballLift, ballRenderY, carrierId, passLine, hoopX, hoopY } = frame;
+
+  const userTeamState = userSide === 'home' ? session.home : session.away;
+  const userActivePlay = userTeamState.atoPlay
+    ? { name: userTeamState.atoPlay.name, isAto: true }
+    : userTeamState.activePlayId
+    ? {
+        name: getTeamPlaybook(userTeamState.team).find((pl) => pl.id === userTeamState.activePlayId)?.name ?? null,
+        isAto: false,
+      }
+    : null;
+
+  const isMakeImpact =
+    !isDeadBall &&
+    lp &&
+    progress >= 0.83 &&
+    (lp.outcome === '2pt_make' || lp.outcome === '3pt_make' || (lp.outcome === 'ft' && lp.points > 0));
+  const isRimClang =
+    !isDeadBall &&
+    lp &&
+    progress >= 0.82 &&
+    progress <= 0.96 &&
+    (lp.outcome === '2pt_miss' || lp.outcome === '3pt_miss');
+
+  const popBadge =
+    !isDeadBall && lp
+      ? isMakeImpact
+        ? lp.outcome === '3pt_make'
+          ? lp.isAto ? 'ATO +3!' : '+3'
+          : lp.outcome === '2pt_make'
+          ? lp.isAto ? 'ATO +2!' : '+2'
+          : `+${lp.points} LL`
+        : lp.outcome === 'block' && progress >= 0.62
+        ? language === 'pt-BR' ? 'TOCO!' : 'BLOCK!'
+        : lp.outcome === 'steal' && progress >= 0.5
+        ? language === 'pt-BR' ? 'ROUBO!' : 'STEAL!'
+        : null
+      : null;
 
   const activeQ4Closer = [...homeOn, ...awayOn].find(
     (p) => session.quarter >= 4 && p.player.trait === 'Q4Closer' && !p.startedGame,
   );
+  const captionText = lp?.caption[language] ?? lastEvent?.text[language] ?? null;
 
-  const isScore =
-    lastEvent?.type === '2PT_MAKE' ||
-    lastEvent?.type === '3PT_MAKE' ||
-    lastEvent?.type === 'BUZZER' ||
-    lastEvent?.type === 'FT_MAKE';
-
-  const homePositions = new Map<string, Spot>();
-  for (const p of homeOn) {
-    const base = isDeadBall
-      ? HOME_TIPOFF_SPOTS[p.slotPos]
-      : homeHasBall
-      ? HOME_OFF_SPOTS[p.slotPos]
-      : HOME_DEF_SPOTS[p.slotPos];
-    homePositions.set(
-      p.player.id,
-      getAnimatedSpot(
-        base,
-        p.slotPos,
-        session.quarterPossIndex,
-        homeHasBall,
-        session.lastActorId === p.player.id,
-        session.lastPlayKind,
-        livePhase,
-        isDeadBall,
-      ),
-    );
-  }
-
-  const awayPositions = new Map<string, Spot>();
-  for (const p of awayOn) {
-    const base = isDeadBall
-      ? AWAY_TIPOFF_SPOTS[p.slotPos]
-      : homeHasBall
-      ? AWAY_DEF_SPOTS[p.slotPos]
-      : AWAY_OFF_SPOTS[p.slotPos];
-    awayPositions.set(
-      p.player.id,
-      getAnimatedSpot(
-        base,
-        p.slotPos,
-        session.quarterPossIndex,
-        !homeHasBall,
-        session.lastActorId === p.player.id,
-        session.lastPlayKind,
-        livePhase,
-        isDeadBall,
-      ),
-    );
-  }
-
-  const ball = getBallSpot(session, homePositions, awayPositions);
-  const lastIsHomeEvent = lastEvent?.teamId === session.home.team.id;
-  const hoopX = lastIsHomeEvent ? 94.8 : 5.2;
-  const shooterSpot =
-    isScore && session.lastActorId
-      ? homePositions.get(session.lastActorId) ?? awayPositions.get(session.lastActorId)
-      : undefined;
-  const scoreLabel =
-    lastEvent?.type === '3PT_MAKE' || lastEvent?.type === 'BUZZER'
-      ? '+3'
-      : lastEvent?.type === '2PT_MAKE'
-      ? '+2'
-      : lastEvent?.type === 'FT_MAKE'
-      ? 'LL'
-      : null;
-
-  // Momentum bar (-4..4 per side -> visual shift)
   const momDelta = Math.max(-100, Math.min(100, ((session.home.momentum - session.away.momentum) / 8) * 100));
-  const homeBarPct = 50 + momDelta * 0.45;
+  const homeBarWidth = (50 + momDelta * 0.45) * 2;
+  const shotTargetSvg = !isDeadBall && lp ? toSvgSpot(lp.shotSpot) : null;
+  const screenTargetSvg = !isDeadBall && lp?.screenSpot ? toSvgSpot(lp.screenSpot) : null;
 
   return (
     <div
@@ -288,152 +119,197 @@ export function LiveCourtView({ session, language }: LiveCourtViewProps) {
       role="region"
       aria-label={
         language === 'pt-BR'
-          ? `Quadra ao vivo: ${session.home.team.abbr} ${session.home.score} a ${session.away.score} ${session.away.team.abbr}. Posse: ${homeHasBall ? session.home.team.abbr : session.away.team.abbr}.${lastEvent ? ` Último lance: ${lastEvent.text[language]}` : ''}`
-          : `Live court: ${session.home.team.abbr} ${session.home.score} to ${session.away.score} ${session.away.team.abbr}. Possession: ${homeHasBall ? session.home.team.abbr : session.away.team.abbr}.${lastEvent ? ` Last play: ${lastEvent.text[language]}` : ''}`
+          ? `Quadra ao vivo: ${session.home.team.abbr} ${session.home.score} a ${session.away.score} ${session.away.team.abbr}. Posse: ${homeHasBall ? session.home.team.abbr : session.away.team.abbr}.${captionText ? ` Último lance: ${captionText}` : ''}`
+          : `Live court: ${session.home.team.abbr} ${session.home.score} to ${session.away.score} ${session.away.team.abbr}. Possession: ${homeHasBall ? session.home.team.abbr : session.away.team.abbr}.${captionText ? ` Last play: ${captionText}` : ''}`
       }
     >
-      {/* Full horizontal Dark Arena Court */}
-      <div className="relative w-full aspect-[2.15/1] rounded-xl overflow-hidden border border-[#2a3345] bg-[#16120c]">
-        <svg viewBox="0 0 100 46" className="absolute inset-0 w-full h-full" preserveAspectRatio="none">
-          <rect x="0" y="0" width="100" height="46" fill="#17130d" />
-          {[6, 12, 18, 24, 30, 36, 42].map((y) => (
-            <line key={y} x1="0" y1={y} x2="100" y2={y} stroke="rgba(217,119,6,0.06)" strokeWidth="0.3" />
+      <div className="relative w-full aspect-[2.12/1] rounded-xl overflow-hidden border border-[#2a3345] bg-[#14100b] shadow-inner">
+        <svg viewBox="0 0 200 94" className="w-full h-full block select-none">
+          <defs>
+            <radialGradient id="hc-ball-grad" cx="35%" cy="30%" r="70%">
+              <stop offset="0%" stopColor="#fef08a" />
+              <stop offset="38%" stopColor="#fb923c" />
+              <stop offset="82%" stopColor="#ea580c" />
+              <stop offset="100%" stopColor="#9a3412" />
+            </radialGradient>
+            <radialGradient id="hc-wood-glow" cx="50%" cy="50%" r="60%">
+              <stop offset="0%" stopColor="rgba(245, 158, 11, 0.09)" />
+              <stop offset="100%" stopColor="rgba(15, 12, 8, 0)" />
+            </radialGradient>
+          </defs>
+
+          <rect x="0" y="0" width="200" height="94" fill="#17130d" />
+          <rect x="0" y="0" width="200" height="94" fill="url(#hc-wood-glow)" />
+          {[12, 24, 36, 48, 60, 72, 84].map((y) => (
+            <line key={y} x1="0" y1={y} x2="200" y2={y} stroke="rgba(217,119,6,0.07)" strokeWidth="0.45" />
           ))}
-          {/* Outer boundary & half-court */}
-          <rect x="2" y="2" width="96" height="42" fill="none" stroke="rgba(245,158,11,0.38)" strokeWidth="0.5" />
-          <line x1="50" y1="2" x2="50" y2="44" stroke="rgba(245,158,11,0.32)" strokeWidth="0.45" />
-          <circle cx="50" cy="23" r="6" fill="none" stroke="rgba(245,158,11,0.32)" strokeWidth="0.45" />
-          {/* Left paint, 3pt, backboard, rim & net */}
-          <rect x="2" y="15" width="14" height="16" fill="rgba(217,119,6,0.12)" stroke="rgba(245,158,11,0.4)" strokeWidth="0.45" />
-          <path d="M 2 7 L 10 7 A 18 16 0 0 1 10 39 L 2 39" fill="none" stroke="rgba(245,158,11,0.42)" strokeWidth="0.45" />
-          <line x1="3.4" y1="20.2" x2="3.4" y2="25.8" stroke="#e2e8f0" strokeWidth="0.55" />
-          <circle
-            key={`lnet-${isScore && !lastIsHomeEvent ? session.events.length : 'idle'}`}
-            cx="5.2"
-            cy="23"
-            r="1.9"
-            fill={isScore && !lastIsHomeEvent ? 'rgba(251,191,36,0.28)' : 'none'}
-            stroke={isScore && !lastIsHomeEvent ? '#fef08a' : 'rgba(248,250,252,0.45)'}
-            strokeWidth="0.32"
-            strokeDasharray="0.7 0.5"
-            className={isScore && !lastIsHomeEvent ? 'court-net-swish' : ''}
-          />
-          <circle cx="5.2" cy="23" r="1.15" fill="none" stroke="#f59e0b" strokeWidth="0.55" />
 
-          {/* Right paint, 3pt, backboard, rim & net */}
-          <rect x="84" y="15" width="14" height="16" fill="rgba(217,119,6,0.12)" stroke="rgba(245,158,11,0.4)" strokeWidth="0.45" />
-          <path d="M 98 7 L 90 7 A 18 16 0 0 0 90 39 L 98 39" fill="none" stroke="rgba(245,158,11,0.42)" strokeWidth="0.45" />
-          <line x1="96.6" y1="20.2" x2="96.6" y2="25.8" stroke="#e2e8f0" strokeWidth="0.55" />
-          <circle
-            key={`rnet-${isScore && lastIsHomeEvent ? session.events.length : 'idle'}`}
-            cx="94.8"
-            cy="23"
-            r="1.9"
-            fill={isScore && lastIsHomeEvent ? 'rgba(251,191,36,0.28)' : 'none'}
-            stroke={isScore && lastIsHomeEvent ? '#fef08a' : 'rgba(248,250,252,0.45)'}
-            strokeWidth="0.32"
-            strokeDasharray="0.7 0.5"
-            className={isScore && lastIsHomeEvent ? 'court-net-swish' : ''}
-          />
-          <circle cx="94.8" cy="23" r="1.15" fill="none" stroke="#f59e0b" strokeWidth="0.55" />
+          <rect x="4" y="4" width="192" height="86" fill="none" stroke="rgba(245,158,11,0.42)" strokeWidth="0.9" />
+          <line x1="100" y1="4" x2="100" y2="90" stroke="rgba(245,158,11,0.34)" strokeWidth="0.8" />
 
-          {/* Shot arc trail from shooter to rim when a basket drops */}
-          {isScore && shooterSpot && lastEvent?.type !== 'FT_MAKE' && (
-            <path
-              key={`arc-${session.events.length}`}
-              d={`M ${shooterSpot.x} ${(shooterSpot.y / 100) * 46} Q ${(shooterSpot.x + hoopX) / 2} ${Math.max(4, Math.min((shooterSpot.y / 100) * 46, 23) - 9)} ${hoopX} 23`}
-              fill="none"
-              stroke="rgba(251, 191, 36, 0.72)"
-              strokeWidth="0.45"
-              strokeDasharray="1.4 1.0"
+          {/* Home Franchise Center-Court Medallion & Logo Watermark */}
+          <circle cx="100" cy="47" r="13.2" fill={session.home.team.color} fillOpacity="0.22" stroke={session.home.team.accent} strokeOpacity="0.45" strokeWidth="0.9" />
+          <circle cx="100" cy="47" r="11" fill="#120f0b" fillOpacity="0.65" stroke="rgba(245,158,11,0.28)" strokeWidth="0.55" />
+          <g transform="translate(86.4, 34.4) scale(0.425)" opacity="0.46">
+            {renderTeamEmblem(session.home.team.abbr, session.home.team.accent)}
+          </g>
+
+          {/* Home Team Branded Paint Keys */}
+          <rect x="4" y="31" width="28" height="32" fill={session.home.team.color} fillOpacity="0.24" stroke={session.home.team.accent} strokeOpacity="0.5" strokeWidth="0.85" />
+          <circle cx="32" cy="47" r="9.5" fill="none" stroke="rgba(245,158,11,0.25)" strokeWidth="0.65" strokeDasharray="2 1.5" />
+          <path d="M 4 13 L 20 13 A 36 33 0 0 1 20 81 L 4 81" fill="none" stroke="rgba(245,158,11,0.45)" strokeWidth="0.85" />
+          <line x1="6.8" y1="41.2" x2="6.8" y2="52.8" stroke="#e2e8f0" strokeWidth="1.1" />
+
+          <rect x="168" y="31" width="28" height="32" fill={session.home.team.color} fillOpacity="0.24" stroke={session.home.team.accent} strokeOpacity="0.5" strokeWidth="0.85" />
+          <circle cx="168" cy="47" r="9.5" fill="none" stroke="rgba(245,158,11,0.25)" strokeWidth="0.65" strokeDasharray="2 1.5" />
+          <path d="M 196 13 L 180 13 A 36 33 0 0 0 180 81 L 196 81" fill="none" stroke="rgba(245,158,11,0.45)" strokeWidth="0.85" />
+          <line x1="193.2" y1="41.2" x2="193.2" y2="52.8" stroke="#e2e8f0" strokeWidth="1.1" />
+
+          {!isDeadBall && lp?.playName && shotTargetSvg && progress < 0.72 && (
+            <g opacity="0.72">
+              {screenTargetSvg && (
+                <g>
+                  <circle cx={screenTargetSvg.x} cy={screenTargetSvg.y} r="3.8" fill="rgba(251, 191, 36, 0.12)" stroke="#fbbf24" strokeWidth="0.6" strokeDasharray="1.5 1" />
+                  <line x1={screenTargetSvg.x} y1={screenTargetSvg.y - 3.2} x2={screenTargetSvg.x} y2={screenTargetSvg.y + 3.2} stroke="#fbbf24" strokeWidth="1.1" />
+                </g>
+              )}
+              <circle cx={shotTargetSvg.x} cy={shotTargetSvg.y} r="4.8" fill="rgba(56, 189, 248, 0.10)" stroke="#38bdf8" strokeWidth="0.65" strokeDasharray="2 1.2" />
+            </g>
+          )}
+
+          {passLine && (
+            <line x1={passLine.from.x} y1={passLine.from.y} x2={passLine.to.x} y2={passLine.to.y} stroke="#7dd3fc" strokeWidth="1.05" strokeDasharray="2.4 1.4" opacity="0.9" />
+          )}
+
+          {!isDeadBall &&
+            lp &&
+            progress >= 0.56 &&
+            (lp.outcome === '2pt_make' || lp.outcome === '3pt_make' || lp.outcome === '2pt_miss' || lp.outcome === '3pt_miss') &&
+            shotTargetSvg && (
+              <path
+                d={`M ${shotTargetSvg.x} ${shotTargetSvg.y} Q ${(shotTargetSvg.x + hoopX) / 2} ${Math.max(7, Math.min(shotTargetSvg.y, hoopY) - (lp.outcome.startsWith('3pt') ? 22 : 15))} ${ballGround.x} ${ballRenderY}`}
+                fill="none"
+                stroke={lp.outcome.endsWith('make') ? 'rgba(253, 224, 71, 0.85)' : 'rgba(251, 146, 60, 0.65)'}
+                strokeWidth="1.1"
+                strokeDasharray="2.6 1.5"
+              />
+            )}
+
+          {homeOn.map((p) => (
+            <CourtPlayerNode
+              key={p.player.id}
+              playerState={p}
+              spot={playerSpots.get(p.player.id) ?? { x: 100, y: 47 }}
+              teamColor={session.home.team.color}
+              teamAccent={session.home.team.accent}
+              isAway={false}
+              isCarrier={carrierId === p.player.id}
+              isShooter={lp?.shooterId === p.player.id}
+              isDoubleTeamed={lp?.doubleTeamedId === p.player.id}
+              quarter={session.quarter}
             />
+          ))}
+          {awayOn.map((p) => (
+            <CourtPlayerNode
+              key={p.player.id}
+              playerState={p}
+              spot={playerSpots.get(p.player.id) ?? { x: 100, y: 47 }}
+              teamColor={session.away.team.color}
+              teamAccent="#f8fafc"
+              isAway={true}
+              isCarrier={carrierId === p.player.id}
+              isShooter={lp?.shooterId === p.player.id}
+              isDoubleTeamed={lp?.doubleTeamedId === p.player.id}
+              quarter={session.quarter}
+            />
+          ))}
+
+          <circle
+            cx="10.4"
+            cy="47"
+            r={isMakeImpact && !homeHasBall ? 4.3 : 3.6}
+            fill={isMakeImpact && !homeHasBall ? 'rgba(253,224,71,0.32)' : isRimClang && !homeHasBall ? 'rgba(239,68,68,0.28)' : 'none'}
+            stroke={isMakeImpact && !homeHasBall ? '#fef08a' : 'rgba(248,250,252,0.5)'}
+            strokeWidth="0.65"
+            strokeDasharray="1.3 0.9"
+          />
+          <circle cx="10.4" cy="47" r="2.3" fill="none" stroke={isRimClang && !homeHasBall ? '#ef4444' : '#f59e0b'} strokeWidth="1.1" />
+
+          <circle
+            cx="189.6"
+            cy="47"
+            r={isMakeImpact && homeHasBall ? 4.3 : 3.6}
+            fill={isMakeImpact && homeHasBall ? 'rgba(253,224,71,0.32)' : isRimClang && homeHasBall ? 'rgba(239,68,68,0.28)' : 'none'}
+            stroke={isMakeImpact && homeHasBall ? '#fef08a' : 'rgba(248,250,252,0.5)'}
+            strokeWidth="0.65"
+            strokeDasharray="1.3 0.9"
+          />
+          <circle cx="189.6" cy="47" r="2.3" fill="none" stroke={isRimClang && homeHasBall ? '#ef4444' : '#f59e0b'} strokeWidth="1.1" />
+
+          {/* 3D Ground Shadow + High-Contrast Basketball */}
+          <ellipse
+            cx={ballGround.x}
+            cy={ballGround.y + 2.4}
+            rx={Math.max(1.5, 3.3 - ballLift * 0.08)}
+            ry={Math.max(0.7, 1.35 - ballLift * 0.03)}
+            fill="rgba(0, 0, 0, 0.72)"
+          />
+          <g>
+            <circle cx={ballGround.x} cy={ballRenderY} r="4.1" fill="#05070c" opacity="0.95" />
+            <circle cx={ballGround.x} cy={ballRenderY} r="3.45" fill="url(#hc-ball-grad)" stroke="#fef9c3" strokeWidth="0.6" />
+            <line x1={ballGround.x - 3.1} y1={ballRenderY} x2={ballGround.x + 3.1} y2={ballRenderY} stroke="#431407" strokeWidth="0.48" />
+            <line x1={ballGround.x} y1={ballRenderY - 3.1} x2={ballGround.x} y2={ballRenderY + 3.1} stroke="#431407" strokeWidth="0.48" />
+            <path d={`M ${ballGround.x - 2.2} ${ballRenderY - 2.2} Q ${ballGround.x} ${ballRenderY} ${ballGround.x - 2.2} ${ballRenderY + 2.2}`} fill="none" stroke="#431407" strokeWidth="0.42" />
+            <path d={`M ${ballGround.x + 2.2} ${ballRenderY - 2.2} Q ${ballGround.x} ${ballRenderY} ${ballGround.x + 2.2} ${ballRenderY + 2.2}`} fill="none" stroke="#431407" strokeWidth="0.42" />
+          </g>
+
+          {popBadge && (
+            <g>
+              <rect x={ballGround.x - 9.5} y={Math.max(3, ballRenderY - 11.5)} width="19" height="5.6" rx="1.6" fill={popBadge.includes('+') ? '#fbbf24' : '#38bdf8'} stroke="#090b10" strokeWidth="0.6" />
+              <text x={ballGround.x} y={Math.max(6.9, ballRenderY - 7.6)} textAnchor="middle" fill="#090b10" fontSize="3.4" fontFamily="JetBrains Mono, monospace" fontWeight="900">
+                {popBadge}
+              </text>
+            </g>
           )}
         </svg>
 
-        {/* Home & Away Players (animated by real slot position) */}
-        {homeOn.map((p) =>
-          renderPlayerDot(
-            p,
-            homePositions.get(p.player.id) ?? HOME_TIPOFF_SPOTS.PG,
-            session.home.team.color,
-            session.home.team.accent,
-            session.lastActorId === p.player.id,
-            session.quarter,
-            false,
-          ),
-        )}
-        {awayOn.map((p) =>
-          renderPlayerDot(
-            p,
-            awayPositions.get(p.player.id) ?? AWAY_TIPOFF_SPOTS.PG,
-            session.away.team.color,
-            '#f8fafc',
-            session.lastActorId === p.player.id,
-            session.quarter,
-            true,
-          ),
-        )}
-
-        {/* Animated Basketball */}
-        <div
-          className="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none z-30 court-smooth"
-          style={{
-            left: `${ball.x}%`,
-            top: `${ball.y}%`,
-            transition: 'left 340ms cubic-bezier(0.22, 1, 0.36, 1), top 340ms cubic-bezier(0.22, 1, 0.36, 1)',
-          }}
-        >
-          {isScore && (
-            <>
-              <div
-                key={`${session.events.length}-ring`}
-                className="absolute left-1/2 top-1/2 w-7 h-7 rounded-full border-2 border-amber-300 court-ring-pop"
-              />
-              {scoreLabel && (
-                <div
-                  key={`${session.events.length}-pts`}
-                  className="absolute left-1/2 -top-3 px-1.5 py-0.5 rounded bg-amber-400 text-black font-mono text-[10px] font-extrabold shadow court-score-pop whitespace-nowrap"
-                >
-                  {scoreLabel}
-                </div>
-              )}
-            </>
-          )}
-          <div className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-orange-500 border-2 border-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.95)] flex items-center justify-center">
-            <div className="w-full h-[1px] bg-orange-950/70" />
+        {!session.finished && (
+          <div className="absolute top-1.5 left-2 flex items-center gap-1.5 pointer-events-none z-20">
+            <span className="px-2 py-0.5 rounded-full bg-black/85 border border-sky-400/50 text-[9px] font-mono font-bold text-sky-300 shadow">
+              {language === 'pt-BR' ? 'POSSE' : 'BALL'}: {homeHasBall ? session.home.team.abbr : session.away.team.abbr}
+            </span>
+            {userActivePlay?.name && (
+              <span
+                className={`px-2 py-0.5 rounded-full font-mono text-[9px] font-extrabold shadow border ${
+                  userActivePlay.isAto ? 'bg-amber-400 text-black border-amber-200 animate-pulse' : 'bg-black/85 text-amber-300 border-amber-500/50'
+                }`}
+              >
+                {userActivePlay.isAto ? `ATO: ${userActivePlay.name}` : userActivePlay.name}
+              </span>
+            )}
           </div>
-        </div>
+        )}
 
-        {/* Q4 Closer active banner */}
         {activeQ4Closer && !session.finished && (
-          <div className="absolute top-1.5 right-2 px-2 py-0.5 rounded-full bg-amber-500/90 text-black font-mono text-[9px] font-extrabold shadow z-30">
-            {language === 'pt-BR'
-              ? `4ºQ: ${activeQ4Closer.player.name.split(' ').slice(-1)[0]}`
-              : `Q4: ${activeQ4Closer.player.name.split(' ').slice(-1)[0]}`}
+          <div className="absolute top-1.5 right-2 px-2 py-0.5 rounded-full bg-amber-500/90 text-black font-mono text-[9px] font-extrabold shadow z-20 pointer-events-none">
+            {language === 'pt-BR' ? `4ºQ: ${activeQ4Closer.player.name.split(' ').slice(-1)[0]}` : `Q4: ${activeQ4Closer.player.name.split(' ').slice(-1)[0]}`}
           </div>
         )}
 
-        {/* Last play pill */}
-        {lastEvent && (
-          <div className="absolute bottom-1.5 left-1/2 -translate-x-1/2 max-w-[92%] px-2.5 py-0.5 rounded-full bg-black/85 border border-amber-500/40 text-[10px] text-amber-200 truncate z-30">
-            {lastEvent.text[language]}
+        {captionText && (
+          <div className="absolute bottom-1.5 left-1/2 -translate-x-1/2 max-w-[94%] px-3 py-0.5 rounded-full bg-black/90 border border-amber-500/45 text-[10px] text-amber-100 truncate z-20 pointer-events-none shadow">
+            {captionText}
           </div>
         )}
       </div>
 
-      {/* Momentum Bar */}
       <div className="flex items-center gap-2 text-[10px] font-mono">
         <span className="text-zinc-400 w-9">{session.home.team.abbr}</span>
-        <div className="flex-1 h-1.5 rounded-full bg-[#1a202d] overflow-hidden flex">
-          <div
-            className="h-full transition-all duration-300"
-            style={{ width: `${homeBarPct}%`, backgroundColor: session.home.team.color }}
-          />
-          <div
-            className="h-full flex-1 transition-all duration-300"
-            style={{ backgroundColor: session.away.team.color }}
-          />
-        </div>
+        <svg viewBox="0 0 200 4" className="flex-1 h-1.5 rounded-full overflow-hidden block" preserveAspectRatio="none">
+          <rect x="0" y="0" width="200" height="4" fill={session.away.team.color} />
+          <rect x="0" y="0" width={homeBarWidth} height="4" fill={session.home.team.color} />
+          <line x1="100" y1="0" x2="100" y2="4" stroke="#090b10" strokeWidth="1.2" />
+        </svg>
         <span className="text-zinc-400 w-9 text-right">{session.away.team.abbr}</span>
       </div>
     </div>

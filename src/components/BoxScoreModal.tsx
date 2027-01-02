@@ -5,6 +5,7 @@ import { t } from '../i18n';
 import { formatClock, formatPct } from '../engine/playerUtils';
 import { buildPostGameInsights } from '../engine/diagnosis';
 import { TeamLogo } from './TeamLogo';
+import { PlayerAvatar } from './PlayerAvatar';
 
 interface BoxScoreModalProps {
   box: BoxScore;
@@ -21,6 +22,8 @@ export function BoxScoreModal({ box, teams, language, onClose }: BoxScoreModalPr
   const homeTeam = teams.find((tm) => tm.id === box.home.teamId);
   const awayTeam = teams.find((tm) => tm.id === box.away.teamId);
   const activeBox: TeamBoxScore = side === 'home' ? box.home : box.away;
+  const mvpIsHome = box.home.players.some((p) => p.playerId === box.mvpPlayerId);
+  const mvpTeam = mvpIsHome ? homeTeam : awayTeam;
   const mvpLine = [...box.home.players, ...box.away.players].find((p) => p.playerId === box.mvpPlayerId);
   const insights = buildPostGameInsights(box);
 
@@ -77,6 +80,13 @@ export function BoxScoreModal({ box, teams, language, onClose }: BoxScoreModalPr
         {/* MVP Banner & Tabs */}
         <div className="px-4 py-2.5 bg-[#0e1219] border-b border-[#232a38] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs text-amber-300">
+            {mvpLine && (
+              <PlayerAvatar
+                player={{ id: mvpLine.playerId, name: mvpLine.name, pos: mvpLine.pos, ovr: 88 }}
+                team={mvpTeam}
+                size="xs"
+              />
+            )}
             <Trophy className="w-3.5 h-3.5" />
             <span className="font-semibold">{tr.live.mvp}:</span>
             <span className="text-white">{mvpLine?.name ?? '-'}</span>

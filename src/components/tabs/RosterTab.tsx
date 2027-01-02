@@ -1,5 +1,7 @@
-import { Shield } from 'lucide-react';
+import { useState } from 'react';
+import { Pencil, Shield } from 'lucide-react';
 import type {
+  CustomPlay,
   DefensiveScheme,
   Language,
   LeagueState,
@@ -12,10 +14,14 @@ import type {
 import { t } from '../../i18n';
 import { extendPlayerContract, signFreeAgent, toggleGLeague, waivePlayer } from '../../engine/leagueEngine';
 import { evaluateCandidateFit } from '../../engine/chemistry';
+import { getTeamPlaybook } from '../../engine/match/playbook';
 import { formatMoney, formatPct } from '../../engine/playerUtils';
 import { CourtClipboard } from '../CourtClipboard';
 import { ChemistryPanel } from '../ChemistryPanel';
+import { TrainingLabPanel } from '../TrainingLabPanel';
+import { PlayDesignerModal } from '../PlayDesignerModal';
 import { PlayerAvatar } from '../PlayerAvatar';
+import { TraitBadge } from '../TraitBadge';
 
 interface RosterTabProps {
   league: LeagueState;
@@ -43,10 +49,30 @@ export function RosterTab({
   onToast,
 }: RosterTabProps) {
   const tr = t(language);
+  const [designerOpen, setDesignerOpen] = useState(false);
+  const teamPlaybook = getTeamPlaybook(userTeam);
+  const activePlayName =
+    userTeam.tactics.activePlayId
+      ? teamPlaybook.find((pl) => pl.id === userTeam.tactics.activePlayId)?.name ?? null
+      : null;
 
   return (
     <div className="space-y-4">
-      <CourtClipboard roster={userRoster} language={language} onSelectPlayer={onSelectPlayer} />
+      <CourtClipboard
+        roster={userRoster}
+        activePlayName={activePlayName}
+        language={language}
+        onSelectPlayer={onSelectPlayer}
+        onOpenPlayDesigner={() => setDesignerOpen(true)}
+      />
+
+      <TrainingLabPanel
+        league={league}
+        roster={userRoster}
+        language={language}
+        onMutate={onMutate}
+        onToast={onToast}
+      />
 
       <ChemistryPanel
         roster={userRoster}
@@ -61,9 +87,18 @@ export function RosterTab({
 
       {/* Tactics */}
       <div className="led-panel rounded-2xl p-4">
-        <div className="flex items-center gap-2 text-sm font-bold text-amber-400 mb-3">
-          <Shield className="w-4 h-4" />
-          {tr.tactics.title}
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-amber-400">
+            <Shield className="w-4 h-4" />
+            {tr.tactics.title}
+          </div>
+          <button
+            onClick={() => setDesignerOpen(true)}
+            className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+            {language === 'pt-BR' ? 'Editar Playbook / Jogadas' : 'Edit Playbook / Plays'}
+          </button>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
@@ -163,23 +198,16 @@ export function RosterTab({
                               {language === 'pt-BR' ? `FAD ${p.fatigue}%` : `FAT ${p.fatigue}%`}
                             </span>
                           )}
-                        </div>
-                        <div className="text-[10px] text-zinc-500 font-normal flex items-center gap-1.5">
-                          <span>{tr.tendencies[p.tendency]}</span>
-                          {p.trait && (
-                            <span
-                              className="text-amber-400"
-                              title={
-                                p.trait === 'Q4Closer'
-                                  ? language === 'pt-BR'
-                                    ? 'Bônus máximo no 4ºQ vindo do banco (+7/+9 OVR e prioridade de ataque).'
-                                    : 'Peak Q4 bonus off the bench (+7/+9 OVR and usage boost).'
-                                  : undefined
-                              }
-                            >
-                              • {tr.traits[p.trait]}
+                          {p.lastGainNote && (
+                            <span className="px-1 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 font-mono text-[9px] font-bold">
+                              {p.lastGainNote[language]}
                             </span>
                           )}
+                        </div>
+                        <div className="text-[10px] text-zinc-500 font-normal flex items-center gap-1.5 flex-wrap mt-0.5">
+                          <span>{tr.tendencies[p.tendency]}</span>
+                          <span className="font-mono text-sky-400/90">• XP {p.xp ?? 0}%</span>
+                          <TraitBadge trait={p.trait} language={language} compact />
                         </div>
                       </div>
                     </button>
@@ -296,14 +324,17 @@ export function RosterTab({
               return (
                 <div key={fa.id} className="bg-[#10141c] border border-[#232a38] hover:border-amber-500/45 transition rounded-xl p-3 flex flex-col justify-between gap-2">
                   <div className="flex items-start justify-between gap-2">
-                    <button onClick={() => onSelectPlayer(fa)} className="min-w-0 text-left group">
-                      <div className="text-xs font-semibold text-white group-hover:text-amber-300 truncate">
-                        <span className="font-mono text-amber-400 mr-1">{fa.pos}</span>
-                        {fa.name}
-                      </div>
-                      <div className="text-[10px] font-mono text-zinc-400 mt-0.5">
-                        OVR {fa.ovr} • {fa.age}y • {formatMoney(fa.salary)}
-                        {fa.trait && <span className="ml-1.5 text-amber-400">• {tr.traits[fa.trait]}</span>}
+                    <button onClick={() => onSelectPlayer(fa)} className="min-w-0 text-left group flex items-center gap-2.5">
+                      <PlayerAvatar player={fa} size="sm" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white group-hover:text-amber-300 truncate">
+                          <span className="font-mono text-amber-400 mr-1">{fa.pos}</span>
+                          {fa.name}
+                        </div>
+                        <div className="text-[10px] font-mono text-zinc-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                          <span>OVR {fa.ovr} • {fa.age}y • {formatMoney(fa.salary)}</span>
+                          <TraitBadge trait={fa.trait} language={language} compact />
+                        </div>
                       </div>
                     </button>
                     <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] font-bold shrink-0 ${badgeClass}`}>
@@ -333,6 +364,29 @@ export function RosterTab({
             })}
         </div>
       </div>
+      {designerOpen && (
+        <PlayDesignerModal
+          playbook={teamPlaybook}
+          roster={userRoster}
+          language={language}
+          onSavePlaybook={(nextList: CustomPlay[], chosen: CustomPlay) => {
+            onMutate((draft) => {
+              const tm = draft.teams.find((x) => x.id === draft.userTeamId);
+              if (tm) {
+                tm.tactics.playbook = nextList;
+                tm.tactics.activePlayId = chosen.id;
+              }
+            });
+            setDesignerOpen(false);
+            onToast(
+              language === 'pt-BR'
+                ? `Jogada "${chosen.name}" salva e ativada no Playbook!`
+                : `Play "${chosen.name}" saved & set active!`,
+            );
+          }}
+          onClose={() => setDesignerOpen(false)}
+        />
+      )}
     </div>
   );
 }

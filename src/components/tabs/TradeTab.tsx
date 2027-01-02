@@ -6,6 +6,9 @@ import { evaluateTrade, executeTrade } from '../../engine/leagueEngine';
 import { evaluateCandidateFit } from '../../engine/chemistry';
 import { findTradeOffers, type TradeFinderOffer } from '../../engine/tradeFinder';
 import { calcTeamPayroll, formatMoney, getTeamRoster } from '../../engine/playerUtils';
+import { TeamLogo } from '../TeamLogo';
+import { PlayerAvatar } from '../PlayerAvatar';
+import { TraitBadge } from '../TraitBadge';
 
 interface TradeTabProps {
   league: LeagueState;
@@ -180,7 +183,10 @@ export function TradeTab({
         {/* User Side */}
         <div className="led-panel rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <div className="font-display text-lg font-bold text-white">{userTeam.city} {userTeam.name}</div>
+            <div className="flex items-center gap-2 font-display text-lg font-bold text-white">
+              <TeamLogo team={userTeam} size="sm" />
+              <span>{userTeam.city} {userTeam.name}</span>
+            </div>
             <div className="font-mono text-xs text-zinc-400">{formatMoney(userPayroll)}</div>
           </div>
           <div className="space-y-1.5 max-h-80 overflow-y-auto">
@@ -194,16 +200,20 @@ export function TradeTab({
                     selected ? 'bg-amber-500/20 border-amber-500 text-amber-100' : 'bg-[#10141c] border-[#232a38] text-zinc-200'
                   }`}
                 >
-                  <button onClick={() => toggleId(fromPlayerIds, p.id, setFromPlayerIds)} className="flex-1 min-w-0 text-left">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-mono text-amber-400">{p.pos}</span>
-                      <span className="font-semibold truncate">{p.name}</span>
-                      <span className="text-[10px] text-zinc-400">({p.age}y)</span>
-                      {p.noTradeClause && <span className="px-1 py-0.5 rounded bg-red-500/20 text-red-300 font-mono text-[9px] font-bold">NTC</span>}
-                      {onCooldown && <span className="px-1 py-0.5 rounded bg-zinc-700/60 text-zinc-300 font-mono text-[9px]">CD R{p.tradeCooldownUntilRound}</span>}
-                    </div>
-                    <div className="text-[10px] font-mono text-zinc-400 mt-0.5">
-                      OVR <b className="text-white">{p.ovr}</b> / POT <b className="text-emerald-300">{p.potential}</b> • {formatMoney(p.salary)}
+                  <button onClick={() => toggleId(fromPlayerIds, p.id, setFromPlayerIds)} className="flex-1 min-w-0 text-left flex items-center gap-2">
+                    <PlayerAvatar player={p} team={userTeam} size="sm" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono text-amber-400">{p.pos}</span>
+                        <span className="font-semibold truncate">{p.name}</span>
+                        <span className="text-[10px] text-zinc-400">({p.age}y)</span>
+                        {p.noTradeClause && <span className="px-1 py-0.5 rounded bg-red-500/20 text-red-300 font-mono text-[9px] font-bold">NTC</span>}
+                        {onCooldown && <span className="px-1 py-0.5 rounded bg-zinc-700/60 text-zinc-300 font-mono text-[9px]">CD R{p.tradeCooldownUntilRound}</span>}
+                      </div>
+                      <div className="text-[10px] font-mono text-zinc-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                        <span>OVR <b className="text-white">{p.ovr}</b> / POT <b className="text-emerald-300">{p.potential}</b> • {formatMoney(p.salary)}</span>
+                        <TraitBadge trait={p.trait} language={language} compact />
+                      </div>
                     </div>
                   </button>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -261,7 +271,10 @@ export function TradeTab({
         {/* Partner Side */}
         <div className="led-panel rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <div className="font-display text-lg font-bold text-white">{partnerTeam.city} {partnerTeam.name}</div>
+            <div className="flex items-center gap-2 font-display text-lg font-bold text-white">
+              <TeamLogo team={partnerTeam} size="sm" />
+              <span>{partnerTeam.city} {partnerTeam.name}</span>
+            </div>
             <div className="font-mono text-xs text-zinc-400">
               {tr.board[partnerTeam.boardProfile]} • {formatMoney(calcTeamPayroll(league.players, partnerTeam.id))}
             </div>
@@ -284,18 +297,21 @@ export function TradeTab({
                     selected ? 'bg-emerald-500/20 border-emerald-500 text-emerald-100' : 'bg-[#10141c] border-[#232a38] text-zinc-200'
                   }`}
                 >
-                  <button onClick={() => toggleId(toPlayerIds, p.id, setToPlayerIds)} className="flex-1 min-w-0 text-left">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-mono text-emerald-400">{p.pos}</span>
-                      <span className="font-semibold truncate">{p.name}</span>
-                      <span className="text-[10px] text-zinc-400">({p.age}y)</span>
-                      {p.noTradeClause && <span className="px-1 py-0.5 rounded bg-red-500/20 text-red-300 font-mono text-[9px] font-bold">NTC</span>}
-                      {onCooldown && <span className="px-1 py-0.5 rounded bg-zinc-700/60 text-zinc-300 font-mono text-[9px]">CD R{p.tradeCooldownUntilRound}</span>}
-                    </div>
-                    <div className="text-[10px] font-mono text-zinc-400 mt-0.5 flex items-center gap-2 flex-wrap">
-                      <span>OVR <b className="text-white">{p.ovr}</b> / POT <b className="text-emerald-300">{p.potential}</b></span>
-                      <span>{formatMoney(p.salary)}</span>
-                      {p.trait && <span className="text-amber-400">• {tr.traits[p.trait]}</span>}
+                  <button onClick={() => toggleId(toPlayerIds, p.id, setToPlayerIds)} className="flex-1 min-w-0 text-left flex items-center gap-2">
+                    <PlayerAvatar player={p} team={partnerTeam} size="sm" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono text-emerald-400">{p.pos}</span>
+                        <span className="font-semibold truncate">{p.name}</span>
+                        <span className="text-[10px] text-zinc-400">({p.age}y)</span>
+                        {p.noTradeClause && <span className="px-1 py-0.5 rounded bg-red-500/20 text-red-300 font-mono text-[9px] font-bold">NTC</span>}
+                        {onCooldown && <span className="px-1 py-0.5 rounded bg-zinc-700/60 text-zinc-300 font-mono text-[9px]">CD R{p.tradeCooldownUntilRound}</span>}
+                      </div>
+                      <div className="text-[10px] font-mono text-zinc-400 mt-0.5 flex items-center gap-2 flex-wrap">
+                        <span>OVR <b className="text-white">{p.ovr}</b> / POT <b className="text-emerald-300">{p.potential}</b></span>
+                        <span>{formatMoney(p.salary)}</span>
+                        <TraitBadge trait={p.trait} language={language} compact />
+                      </div>
                     </div>
                   </button>
                   <div className="flex items-center gap-1.5 shrink-0">

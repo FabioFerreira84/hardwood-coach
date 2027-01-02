@@ -3,6 +3,8 @@ import type { Language, LeagueState, Player, Team } from '../../types/game';
 import { t } from '../../i18n';
 import { getConferenceStandings } from '../../engine/leagueEngine';
 import { TeamLogo } from '../TeamLogo';
+import { PlayerAvatar } from '../PlayerAvatar';
+import { TraitBadge } from '../TraitBadge';
 
 interface StandingsTabProps {
   league: LeagueState;
@@ -85,18 +87,20 @@ export function StandingsTab({ league, userTeam, language, onSelectPlayer }: Sta
                 <button
                   key={p.id}
                   onClick={() => onSelectPlayer(p)}
-                  className="bg-[#10141c] border border-[#232a38] hover:border-amber-500/50 transition rounded-xl p-2.5 flex items-center justify-between gap-2 text-left"
+                  className="bg-[#10141c] border border-[#232a38] hover:border-amber-500/50 transition rounded-xl p-2.5 flex items-center justify-between gap-2.5 text-left"
                 >
-                  <div className="min-w-0">
+                  <PlayerAvatar player={p} team={tm} size="sm" />
+                  <div className="min-w-0 flex-1">
                     <div className="text-xs font-semibold text-white truncate">
                       <span className="font-mono text-zinc-500 mr-1">#{idx + 1}</span>
                       {p.name}
                     </div>
-                    <div className="text-[10px] font-mono text-zinc-400">
-                      {tm?.abbr ?? 'FA'} • {p.pos} • {(p.seasonStats.reb / g).toFixed(1)}r / {(p.seasonStats.ast / g).toFixed(1)}a
+                    <div className="text-[10px] font-mono text-zinc-400 flex items-center gap-1.5 flex-wrap mt-0.5">
+                      <span>{tm?.abbr ?? 'FA'} • {p.pos} • {(p.seasonStats.reb / g).toFixed(1)}r / {(p.seasonStats.ast / g).toFixed(1)}a</span>
+                      <TraitBadge trait={p.trait} language={language} compact />
                     </div>
                   </div>
-                  <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
+                  <div className="font-mono text-base font-bold text-amber-400 tabular-nums shrink-0">
                     {(p.seasonStats.pts / g).toFixed(1)}
                   </div>
                 </button>
