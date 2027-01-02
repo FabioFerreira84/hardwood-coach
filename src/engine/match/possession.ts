@@ -319,12 +319,27 @@ export function simulatePossession(
       const q4Tag = isBenchQ4CloserActive(shooter, session.quarter) ? ' 🔥[4ºQ]' : '';
       const andOneTag = isAndOne ? (andOneMade ? ' + E A FALTA (3 pts)!' : ' + falta (errou LL)') : '';
       const andOneTagEn = isAndOne ? (andOneMade ? ' + AND-1 (3 pts)!' : ' + foul (missed FT)') : '';
-      const text = {
-        'pt-BR': `${shooter.player.name} (${off.team.abbr})${q4Tag} converte de 2${passer ? ` (ast: ${passer.player.name})` : ''}${playTag}${andOneTag}.`,
-        en: `${shooter.player.name} (${off.team.abbr})${q4Tag} scores 2${passer ? ` (ast: ${passer.player.name})` : ''}${playTag}${andOneTagEn}.`,
-      };
-      addEvent(session, { quarter: session.quarter, clockSec, teamId: off.team.id, type: '2PT_MAKE', text });
-      recordVisual('2pt_make', isZoneThree(shotZone) ? 'paint' : shotZone, 2 + andOneMade, text, { passerId: passer?.player.id ?? null });
+      const paintZone = isZoneThree(shotZone) ? 'paint' : shotZone;
+      const canDunk = paintZone === 'paint' && (shooter.player.attrs.phy >= 75 || shooterIns >= 75 || shooter.player.trait === 'Slasher');
+      const dunkRoll = ((clockSec * 17 + shooter.line.pts * 31 + off.score * 13 + session.quarter * 7) % 100) / 100;
+      const dunkChance = shooter.player.trait === 'Slasher' || shooter.player.attrs.phy >= 84 ? 0.45 : 0.3;
+      const isDunk = canDunk && dunkRoll < dunkChance;
+      const isAlleyOop = isDunk && Boolean(passer) && ((clockSec + off.score) % 100) < 45;
+      const text = isDunk
+        ? {
+            'pt-BR': isAlleyOop
+              ? `💥 PONTE AÉREA! ${passer!.player.name} levanta e ${shooter.player.name} (${off.team.abbr})${q4Tag} ENTERRA COM TUDO${playTag}${andOneTag}!`
+              : `💥 CRAVADA MONSTRUOSA de ${shooter.player.name} (${off.team.abbr})${q4Tag}${passer ? ` (ast: ${passer.player.name})` : ''}${playTag}${andOneTag}!`,
+            en: isAlleyOop
+              ? `💥 ALLEY-OOP! ${passer!.player.name} lobs it up and ${shooter.player.name} (${off.team.abbr})${q4Tag} THROWS IT DOWN${playTag}${andOneTagEn}!`
+              : `💥 MONSTER DUNK by ${shooter.player.name} (${off.team.abbr})${q4Tag}${passer ? ` (ast: ${passer.player.name})` : ''}${playTag}${andOneTagEn}!`,
+          }
+        : {
+            'pt-BR': `${shooter.player.name} (${off.team.abbr})${q4Tag} converte de 2${passer ? ` (ast: ${passer.player.name})` : ''}${playTag}${andOneTag}.`,
+            en: `${shooter.player.name} (${off.team.abbr})${q4Tag} scores 2${passer ? ` (ast: ${passer.player.name})` : ''}${playTag}${andOneTagEn}.`,
+          };
+      addEvent(session, { quarter: session.quarter, clockSec, teamId: off.team.id, type: isDunk ? 'DUNK' : '2PT_MAKE', text });
+      recordVisual('2pt_make', paintZone, 2 + andOneMade, text, { passerId: passer?.player.id ?? null });
     } else {
       const blocked = rng() < (defender.player.trait === 'RimProtector' ? 0.14 : 0.085);
       session.lastPlayKind = blocked ? 'block' : '2pt';

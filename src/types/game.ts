@@ -204,6 +204,7 @@ export interface TeamBoxScore {
 
 export type PlayEventType =
   | '2PT_MAKE'
+  | 'DUNK'
   | '2PT_MISS'
   | '3PT_MAKE'
   | '3PT_MISS'

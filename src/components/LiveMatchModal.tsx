@@ -20,7 +20,7 @@ import {
 import { applyQuickLineupPreset, getTeamPlaybook } from '../engine/match/playbook';
 import { formatClock } from '../engine/playerUtils';
 import { trackEvent } from '../engine/telemetry';
-import { playBuzzer, playCrowdPop, playSqueak, playSwish, playWhistle } from '../utils/sound';
+import { playBuzzer, playCrowdPop, playMatchEventSfx, playSqueak, playSwish, playWhistle } from '../utils/sound';
 import { TeamLogo } from './TeamLogo';
 import { LiveCourtView } from './LiveCourtView';
 import { CoachSidelineBar } from './live/CoachSidelineBar';
@@ -107,10 +107,8 @@ export function LiveMatchModal({
           playBuzzer(muted);
           playCrowdPop(muted);
         } else playWhistle(muted);
-      } else if (last?.type === '3PT_MAKE' || last?.type === 'BUZZER' || last?.type === 'RUN') {
-        playSwish(muted);
-      } else if (last?.type === 'TIMEOUT') {
-        playWhistle(muted);
+      } else if (last) {
+        playMatchEventSfx(last, muted);
       }
       forceUpdate();
     }, stepDelayMs);

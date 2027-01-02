@@ -117,8 +117,12 @@ export function LiveBenchAndPlayByPlay({
               <div
                 key={i}
                 className={`flex items-start justify-between gap-2 px-2.5 py-1.5 rounded text-xs border ${
-                  ev.type === 'BUZZER' || ev.type === 'RUN'
+                  ev.type === 'DUNK'
+                    ? 'bg-orange-500/15 border-orange-500/50 text-orange-200 font-semibold'
+                    : ev.type === 'BUZZER' || ev.type === 'RUN'
                     ? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+                    : ev.type === 'BLOCK' || ev.type === 'STEAL'
+                    ? 'bg-cyan-500/10 border-cyan-500/35 text-cyan-200'
                     : ev.type === 'TIMEOUT' || ev.type === 'SUB'
                     ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
                     : ev.type === 'QUARTER_END' || ev.type === 'OT_START'
